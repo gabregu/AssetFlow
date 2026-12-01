@@ -35,33 +35,18 @@ export default function TicketHeader({
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                     <Badge variant="outline">{ticket.id}</Badge>
                     <CopyButton text={ticket.id} />
-                    {editMode ? (
-                        <select 
-                            className="form-select"
-                            style={{ height: '24px', fontSize: '0.75rem', padding: '0 4px' }}
-                            value={editedData.status || ticket.status}
-                            onChange={e => setEditedData({ ...editedData, status: e.target.value })}
-                        >
-                            <option value="Pendiente">Abierto</option>
-                            <option value="Pendiente">Pendiente</option>
-                            <option value="Bloqueado / A la Espera">Bloqueado / A la Espera</option>
-                            <option value="En Progreso">En Progreso</option>
-                            <option value="Resuelto">Resuelto</option>
-                            <option value="Cerrado">Cerrado</option>
-                        </select>
-                    ) : (
-                        <Badge variant={getStatusVariant(editedData.status || ticket.status)}>
-                            {editedData.status || ticket.status}
-                        </Badge>
-                    )}
+                    <Badge variant={getStatusVariant(ticket.status)}>
+                        {ticket.status}
+                    </Badge>
                 </div>
                 <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
-                    {!editMode && !editContact ? (
+                    {currentUser?.role === 'user' && !editMode && !editContact ? (
                         <Button variant="ghost" size="sm" onClick={() => setEditContact(true)}>Editar Información</Button>
-                    ) : editContact ? (
+                    ) : (editMode || editContact) ? (
                         <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                             <Button variant="ghost" size="sm" onClick={() => {
                                 setEditedData(ticket);
+                                setEditMode(false);
                                 setEditContact(false);
                             }}>
                                 Cancelar
@@ -81,6 +66,7 @@ export default function TicketHeader({
                                     
                                     if (result && result.success) {
                                         if (errSpan) errSpan.style.display = 'none';
+                                        setEditMode(false);
                                         setEditContact(false);
                                     } else if (result && result.error) {
                                         if (errSpan) {

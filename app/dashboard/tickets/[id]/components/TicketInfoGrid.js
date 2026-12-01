@@ -29,16 +29,6 @@ export default function TicketInfoGrid({
                         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                             <p style={{ fontSize: '1.1rem', fontWeight: 700, margin: 0, color: 'var(--text-main)' }}>{ticket.requester}</p>
                             {ticket.requester && <CopyButton text={ticket.requester} />}
-                            {currentUser?.role !== 'user' && (
-                                <Button
-                                    variant="ghost"
-                                    size="sm"
-                                    style={{ padding: '0 4px', height: 'auto', opacity: 0.5 }}
-                                    onClick={() => setEditMode(true)}
-                                >
-                                    <small style={{ fontSize: '0.7rem' }}>Editar</small>
-                                </Button>
-                            )}
                         </div>
                     )}
                 </div>

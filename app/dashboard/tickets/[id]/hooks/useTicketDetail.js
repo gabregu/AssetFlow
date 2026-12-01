@@ -460,14 +460,8 @@ export function useTicketDetail() {
     const handleUpdate = async () => {
         const errSpan = document.getElementById('save-error-msg');
         try {
-            let statusUpdate = editedData.status;
-            if (currentUser?.role !== 'user') {
-                if (editedData.status === 'Pendiente') {
-                    statusUpdate = 'En Progreso';
-                }
-            } else {
-                statusUpdate = ticket.status;
-            }
+            // Preservar siempre el Estado de Gestión actual al editar detalles del ticket
+            const statusUpdate = ticket.status;
             const dataToUpdate = { ...editedData, status: statusUpdate };
             
             if (errSpan) errSpan.textContent = "2.1 Preparando actualización...";
