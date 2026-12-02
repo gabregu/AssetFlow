@@ -83,6 +83,7 @@ export default function CaseLogisticsSection({
 
     const [localValues, setLocalValues] = React.useState({});
     const localStateRef = React.useRef({});
+    const statusExplicitlyChangedRef = React.useRef(false);
     
     // Inicialización inmediata para evitar problemas si se guarda muy rápido
     if (Object.keys(localStateRef.current).length === 0 && task) {
@@ -133,6 +134,7 @@ export default function CaseLogisticsSection({
         };
         setLocalValues(initialState);
         localStateRef.current = initialState;
+        statusExplicitlyChangedRef.current = false;
     }, [task?.id, task?.status, task?.updated_at, currentUser]);
 
     // Intentar obtener la dirección del ticket padre (si existe)
@@ -160,11 +162,14 @@ export default function CaseLogisticsSection({
         let currentStatus = incomingUpdates.status !== undefined ? incomingUpdates.status : absoluteState.status;
 
         // --- AUTOMATIZACIÓN DE ESTADO ---
-        // Aplicar solo si no es un estado terminal o protegido
+        // Aplicar solo si no es un estado terminal o protegido ni un cambio manual explícito
         const TERMINAL_STATUSES = ['En Preparación', 'Entregado', 'Finalizado', 'Cancelado', 'Recuperado', 'Caso SFDC Cerrado', 'Servicio Facturado', 'No requiere accion'];
         const isExplicitStatus = incomingUpdates.status !== undefined;
+        if (isExplicitStatus) {
+            statusExplicitlyChangedRef.current = true;
+        }
 
-        if (!isExplicitStatus && !TERMINAL_STATUSES.includes(currentStatus)) {
+        if (!isExplicitStatus && !statusExplicitlyChangedRef.current && !TERMINAL_STATUSES.includes(currentStatus)) {
             const hasDriver = !!absoluteState.delivery_person;
             const hasDate = !!absoluteState.date;
             const hasTimeSlot = !!absoluteState.time_slot;
@@ -219,15 +224,16 @@ export default function CaseLogisticsSection({
 
         return await safeSaveAll(async () => {
             let currentStatus = state.status || task.status || 'Pendiente';
+            const isManualStatusChange = statusExplicitlyChangedRef.current;
 
-            // Si el estado en la base de datos ya fue marcado como Entregado, no revertir automáticamente a En Transito
-            if (task.status === 'Entregado' && currentStatus !== 'Entregado' && !['Finalizado', 'Cancelado'].includes(currentStatus)) {
+            // Solo evitar revertir automáticamente 'Entregado' si el usuario NO cambió el estado manualmente
+            if (!isManualStatusChange && task.status === 'Entregado' && currentStatus !== 'Entregado' && !['Finalizado', 'Cancelado'].includes(currentStatus)) {
                 currentStatus = 'Entregado';
             }
 
-            // Aplicar lógica de negocio también en el guardado final
+            // Aplicar lógica de negocio automática solo si el usuario no eligió manualmente un estado
             const TERMINAL_STATUSES = ['En Preparación', 'Entregado', 'Finalizado', 'Cancelado', 'Recuperado', 'Caso SFDC Cerrado', 'Servicio Facturado', 'No requiere accion'];
-            if (!TERMINAL_STATUSES.includes(currentStatus)) {
+            if (!isManualStatusChange && !TERMINAL_STATUSES.includes(currentStatus)) {
                 const hasDriver = !!state.delivery_person;
                 const hasDate = !!state.date;
                 const hasTimeSlot = !!state.time_slot;
@@ -261,6 +267,7 @@ export default function CaseLogisticsSection({
                 alert("Error al guardar los cambios: " + (result.error.message || "Error desconocido"));
                 throw result.error;
             }
+            statusExplicitlyChangedRef.current = false;
             return result;
         }).catch(err => {
             console.error("Save all failed:", err);
@@ -627,7 +634,7 @@ export default function CaseLogisticsSection({
                     </div>
                 )}
 
-                {(task.status === 'Entregado' || task.status === 'Finalizado') && localValues.delivery_person && (
+                {(localValues.status === 'Entregado' || localValues.status === 'Finalizado') && localValues.delivery_person && (
                     <div style={{ marginTop: '1rem', padding: '1rem', background: 'rgba(34, 197, 94, 0.05)', borderRadius: '8px', border: '1px solid rgba(34, 197, 94, 0.2)' }}>
                         <h5 style={{ fontSize: '0.8rem', fontWeight: 700, color: '#166534', marginBottom: '0.75rem', textTransform: 'uppercase', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                             <div style={{ width: '6px', height: '6px', background: '#22c55e', borderRadius: '50%' }}></div>
