@@ -10,6 +10,7 @@ export default function TicketInfoGrid({
     setEditedData, 
     editMode, 
     setEditMode,
+    unifiedTasks = [],
     currentUser
 }) {
     return (
@@ -112,35 +113,86 @@ export default function TicketInfoGrid({
                         const caseMatch = isSFDC 
                             ? (editedData.subject || '').match(/\[(SFDC-[^\]]+)\]/i)
                             : (editedData.subject || '').match(/^\[([^\]]+)\]/);
-                        let casePrefix = caseMatch ? caseMatch[1] : '';
-                        
-                        // Extract subject without the case part
                         const subjectWithoutCase = caseMatch 
                             ? (editedData.subject || '').replace(caseMatch[0], '').trim() 
                             : (editedData.subject || '');
 
+                        if (isSFDC) {
+                            const normalizeSfdcNum = (val) => String(val || '').trim().replace(/^SFDC-/i, '').trim();
+                            const associatedList = editedData.associatedCases?.length
+                                ? editedData.associatedCases
+                                : (ticket.associatedCases || []);
+                            const firstAssociated = associatedList.find(c => {
+                                const num = String(c?.caseNumber || c?.case_number || '').trim();
+                                return num && num !== 'Caso Principal';
+                            });
+                            const firstTaskCase = (unifiedTasks || []).find(t => {
+                                const num = String(t?.caseNumber || t?.case_number || '').trim();
+                                return num && num !== 'Caso Principal';
+                            });
+                            const fallbackNum =
+                                (caseMatch ? normalizeSfdcNum(caseMatch[1]) : '') ||
+                                normalizeSfdcNum(firstAssociated?.caseNumber || firstAssociated?.case_number) ||
+                                normalizeSfdcNum(firstTaskCase?.caseNumber || firstTaskCase?.case_number) ||
+                                '';
+
+                            const hasExplicitEdit = editedData.salesforceCase !== null && editedData.salesforceCase !== undefined;
+                            const displayNum =
+                                normalizeSfdcNum(ticket.salesforceCase) ||
+                                normalizeSfdcNum(editedData.salesforceCase) ||
+                                fallbackNum;
+                            const displayPrefix = displayNum ? `SFDC-${displayNum}` : '';
+                            const editValue = hasExplicitEdit
+                                ? String(editedData.salesforceCase)
+                                : (normalizeSfdcNum(ticket.salesforceCase) || fallbackNum);
+
+                            return (
+                                <>
+                                    <p style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', margin: 0 }}>
+                                        Caso Principal SFDC
+                                    </p>
+                                    {editMode ? (
+                                        <input
+                                            className="form-input"
+                                            style={{ padding: '0.2rem', marginTop: '2px', fontSize: '0.9rem', width: '100%' }}
+                                            placeholder="Ej: 00788253"
+                                            value={editValue}
+                                            onChange={e => {
+                                                const cleanVal = e.target.value.trim().replace(/^SFDC-/i, '');
+                                                setEditedData({
+                                                    ...editedData,
+                                                    salesforceCase: cleanVal,
+                                                    subject: caseMatch ? subjectWithoutCase : editedData.subject
+                                                });
+                                            }}
+                                        />
+                                    ) : (
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                            <p style={{ fontWeight: 500, margin: 0, fontFamily: 'monospace', letterSpacing: '0.02em' }}>
+                                                {displayPrefix || <span style={{ color: 'var(--text-secondary)', fontSize: '0.8rem', fontStyle: 'italic' }}>Sin asignar</span>}
+                                            </p>
+                                            {displayPrefix && <CopyButton text={displayPrefix} />}
+                                        </div>
+                                    )}
+                                </>
+                            );
+                        }
+
+                        let casePrefix = caseMatch ? caseMatch[1] : '';
+
                         return (
                             <>
                                 <p style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', margin: 0 }}>
-                                    {isSFDC ? 'Caso Principal SFDC' : 'Caso Principal'}
+                                    Caso Principal
                                 </p>
                                 {editMode ? (
                                     <input
                                         className="form-input"
                                         style={{ padding: '0.2rem', marginTop: '2px', fontSize: '0.9rem', width: '100%' }}
-                                        placeholder={isSFDC ? "Ej: SFDC-00123456" : "Ej: CAS-00123456"}
+                                        placeholder="Ej: CAS-00123456"
                                         value={casePrefix}
                                         onChange={e => {
-                                            let rawVal = e.target.value.trim();
-                                            if (isSFDC) {
-                                                rawVal = rawVal.toUpperCase();
-                                                // Make sure it starts with SFDC- if it's not empty and the user just typed numbers
-                                                if (rawVal && !rawVal.startsWith('SFDC-')) {
-                                                    // Try to prepend if it looks like a case number
-                                                    rawVal = `SFDC-${rawVal}`;
-                                                }
-                                            }
-                                            
+                                            const rawVal = e.target.value.trim();
                                             const newSubject = rawVal ? `[${rawVal}] ${subjectWithoutCase}` : subjectWithoutCase;
                                             setEditedData({ ...editedData, subject: newSubject });
                                         }}

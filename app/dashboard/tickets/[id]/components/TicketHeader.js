@@ -149,6 +149,7 @@ export default function TicketHeader({
                 setEditedData={setEditedData}
                 editMode={editMode}
                 setEditMode={setEditMode}
+                unifiedTasks={unifiedTasks}
                 currentUser={currentUser}
             />
 
