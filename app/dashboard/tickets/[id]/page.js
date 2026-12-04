@@ -151,6 +151,8 @@ export default function TicketDetailPage() {
                         handleUpdate={handleUpdate}
                         ticket={ticket}
                         unifiedTasks={unifiedTasks}
+                        assets={assets}
+                        sfdcCases={sfdcCases}
                     />
 
                     <div className="grid-mobile-single" style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '2rem', alignItems: 'start' }}>
