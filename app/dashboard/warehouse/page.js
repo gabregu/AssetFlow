@@ -35,7 +35,8 @@ import {
     Truck,
     Smartphone,
     Package,
-    FileText
+    FileText,
+    Move
 } from 'lucide-react';
 import QRCode from 'qrcode';
 import JsBarcode from 'jsbarcode';
@@ -789,6 +790,70 @@ export default function WarehousePage() {
     const [selectedAssetId, setSelectedAssetId] = useState(null);
     const [isMappingMode, setIsMappingMode] = useState(false);
     const [isAuditMode, setIsAuditMode] = useState(false);
+    const [isDragMoveMode, setIsDragMoveMode] = useState(false);
+    const [dragSourceSlot, setDragSourceSlot] = useState(null); // { locId, assetIds, count }
+    const [dragOverSlotId, setDragOverSlotId] = useState(null);
+    const [isMovingDrag, setIsMovingDrag] = useState(false);
+    const [dragMoveToast, setDragMoveToast] = useState(null);
+    const dragToastTimerRef = useRef(null);
+
+    const showDragToast = useCallback((text, type = 'success') => {
+        setDragMoveToast({ text, type });
+        if (dragToastTimerRef.current) clearTimeout(dragToastTimerRef.current);
+        dragToastTimerRef.current = setTimeout(() => setDragMoveToast(null), 3500);
+    }, []);
+
+    const handleDropAssetOnSlot = useCallback(async (targetLocId, targetAssets = []) => {
+        if (!dragSourceSlot || isMovingDrag) return;
+        const sourceLocId = dragSourceSlot.locId;
+        const sourceIds = dragSourceSlot.assetIds || [];
+
+        setDragOverSlotId(null);
+        setDragSourceSlot(null);
+
+        if (!sourceLocId || !targetLocId || isSameWarehouseLocation(sourceLocId, targetLocId)) return;
+
+        const sourceAssets = assets.filter(a => sourceIds.includes(a.id));
+        if (sourceAssets.length === 0) return;
+
+        setIsMovingDrag(true);
+        try {
+            if (targetAssets.length > 0) {
+                const targetLabels = targetAssets.map(a => a.serial || a.name).join(', ');
+                const confirmed = window.confirm(
+                    `La posición ${targetLocId} ya tiene ${targetAssets.length} equipo(s) (${targetLabels}).\n\n` +
+                    `¿Querés INTERCAMBIAR las posiciones entre ${sourceLocId} y ${targetLocId}?\n` +
+                    `(Aceptar = Intercambiar lugares | Cancelar = No mover)`
+                );
+                if (!confirmed) return;
+
+                for (const a of sourceAssets) {
+                    const res = await mapAssetToLocation(a.id, targetLocId);
+                    if (res?.error) throw new Error(res.error.message || 'Error moviendo equipo');
+                }
+                for (const b of targetAssets) {
+                    const res = await mapAssetToLocation(b.id, sourceLocId);
+                    if (res?.error) throw new Error(res.error.message || 'Error intercambiando equipo');
+                }
+                showDragToast(`⇄ Intercambiados: ${sourceLocId} ⇄ ${targetLocId}`, 'success');
+            } else {
+                for (const a of sourceAssets) {
+                    const res = await mapAssetToLocation(a.id, targetLocId);
+                    if (res?.error) throw new Error(res.error.message || 'Error moviendo equipo');
+                }
+                const label = sourceAssets.length > 1
+                    ? `${sourceAssets.length} equipos`
+                    : (sourceAssets[0].serial || sourceAssets[0].name || 'Equipo');
+                showDragToast(`✓ ${label} movido: ${sourceLocId} → ${targetLocId}`, 'success');
+            }
+            setSelectedLocation(null);
+        } catch (err) {
+            console.error('Error al mover por Drag & Drop:', err);
+            showDragToast(`✕ Error al mover: ${err?.message || 'Intentá nuevamente'}`, 'error');
+        } finally {
+            setIsMovingDrag(false);
+        }
+    }, [dragSourceSlot, isMovingDrag, assets, mapAssetToLocation, showDragToast]);
     const [mappingStep, setMappingStep] = useState(1); // 1: Scan Asset, 2: Scan Location
     const [scannedAsset, setScannedAsset] = useState(null);
 
@@ -4329,30 +4394,90 @@ export default function WarehousePage() {
                                         const alignLeft = pos > (config.cols / 2);
                                         const alignTop = estante >= config.rows - 1;
                                         const alignBottom = estante <= 2;
+                                        const isDragSource = isDragMoveMode && dragSourceSlot && isSameWarehouseLocation(dragSourceSlot.locId, locId);
+                                        const isDragTarget = isDragMoveMode && dragOverSlotId && isSameWarehouseLocation(dragOverSlotId, locId) && !isDragSource;
                                         return (
                                             <div 
                                                 key={`pos-${pos}`}
-                                                style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px', position: 'relative', zIndex: isSelected ? 1001 : 1 }}
+                                                onDragOver={(e) => {
+                                                    if (!isDragMoveMode || !dragSourceSlot) return;
+                                                    e.preventDefault();
+                                                    e.dataTransfer.dropEffect = 'move';
+                                                    if (dragOverSlotId !== locId) setDragOverSlotId(locId);
+                                                }}
+                                                onDragLeave={(e) => {
+                                                    if (!e.currentTarget.contains(e.relatedTarget) && dragOverSlotId === locId) {
+                                                        setDragOverSlotId(null);
+                                                    }
+                                                }}
+                                                onDrop={(e) => {
+                                                    e.preventDefault();
+                                                    if (!isDragMoveMode) return;
+                                                    handleDropAssetOnSlot(locId, locationAssets);
+                                                }}
+                                                style={{
+                                                    display: 'flex',
+                                                    flexDirection: 'column',
+                                                    alignItems: 'center',
+                                                    gap: '4px',
+                                                    padding: isDragMoveMode ? '3px 0' : 0,
+                                                    position: 'relative',
+                                                    zIndex: isSelected ? 1001 : (isDragTarget ? 100 : 1)
+                                                }}
                                             >
                                                 <div 
+                                                    draggable={isDragMoveMode && assetCount > 0 && !isMovingDrag}
+                                                    onDragStart={(e) => {
+                                                        if (!isDragMoveMode || assetCount === 0 || isMovingDrag) {
+                                                            e.preventDefault();
+                                                            return;
+                                                        }
+                                                        e.dataTransfer.effectAllowed = 'move';
+                                                        e.dataTransfer.setData('text/plain', locId);
+                                                        setSelectedLocation(null);
+                                                        setDragSourceSlot({
+                                                            locId,
+                                                            assetIds: locationAssets.map(a => a.id),
+                                                            count: assetCount
+                                                        });
+                                                    }}
+                                                    onDragEnd={() => {
+                                                        setDragSourceSlot(null);
+                                                        setDragOverSlotId(null);
+                                                    }}
                                                     onClick={(e) => handleScanLocation(locId, e)} 
                                                     data-warehouse-slot="true" 
                                                     data-slot-id={locId}
                                                     data-highlighted={isHighlighted ? "true" : undefined}
-                                                    title={buildAssetTooltip(locationAssets, locId)}
+                                                    title={isDragMoveMode
+                                                        ? (assetCount > 0
+                                                            ? `Arrastrá para mover (${locId}) — ${buildAssetTooltip(locationAssets, locId)}`
+                                                            : `Soltá aquí para mover a ${locId}`)
+                                                        : buildAssetTooltip(locationAssets, locId)}
                                                     className={isHighlighted && !isSelected ? 'blink-highlight search-pulse' : ''}
                                                     style={{
                                                         width: '22px',
                                                         height: '22px',
                                                         borderRadius: '50%',
-                                                        background: isSelected ? '#eab308' : bgColor,
-                                                        border: isSelected ? `2px solid ${isAuditMode ? '#6d28d9' : '#ca8a04'}` : `1px solid ${borderColor}`,
-                                                        cursor: 'pointer',
+                                                        background: isDragTarget
+                                                            ? (assetCount > 0 ? 'rgba(217, 119, 6, 0.35)' : 'rgba(13, 148, 136, 0.28)')
+                                                            : (isSelected ? '#eab308' : bgColor),
+                                                        border: isDragTarget
+                                                            ? `2px dashed ${assetCount > 0 ? '#d97706' : '#0d9488'}`
+                                                            : isDragSource
+                                                                ? '2px dashed #0d9488'
+                                                                : isSelected
+                                                                    ? `2px solid ${isAuditMode ? '#6d28d9' : '#ca8a04'}`
+                                                                    : (isDragMoveMode && assetCount === 0 ? '1.5px dashed #94a3b8' : `1px solid ${borderColor}`),
+                                                        cursor: isDragMoveMode ? (assetCount > 0 ? 'grab' : 'copy') : 'pointer',
+                                                        transform: isDragTarget ? 'scale(1.35)' : (isDragSource ? 'scale(0.85)' : 'scale(1)'),
                                                         transition: 'all 0.15s ease',
-                                                        boxShadow: isSelected ? '0 0 8px rgba(234,179,8,0.4)' : 'none',
-                                                        opacity: isNotHighlighted ? 0.2 : assetCount > 0 ? 1 : 0.4,
+                                                        boxShadow: isDragTarget
+                                                            ? `0 0 0 4px ${assetCount > 0 ? 'rgba(217, 119, 6, 0.25)' : 'rgba(13, 148, 136, 0.22)'}`
+                                                            : (isSelected ? '0 0 8px rgba(234,179,8,0.4)' : 'none'),
+                                                        opacity: isDragSource ? 0.35 : (isNotHighlighted ? 0.2 : (assetCount > 0 ? 1 : (isDragMoveMode ? 0.72 : 0.4))),
                                                         position: 'relative',
-                                                        zIndex: isSelected ? 1002 : (isHighlighted ? 99 : 1)
+                                                        zIndex: isSelected ? 1002 : (isDragTarget ? 101 : (isHighlighted ? 99 : 1))
                                                     }}
                                                 >
                                                     {locationAssets.some(a => a.id === aisleOldestAssetId) && (
@@ -6135,12 +6260,41 @@ export default function WarehousePage() {
                     >
                         Etiqueta Instrucción
                     </Button>
+                    <Button
+                        variant={isDragMoveMode ? "primary" : "outline"}
+                        icon={Move}
+                        onClick={() => {
+                            const next = !isDragMoveMode;
+                            setIsDragMoveMode(next);
+                            if (next) {
+                                setIsAuditMode(false);
+                                setIsMappingMode(false);
+                                setAuditLocation(null);
+                                setSelectedLocation(null);
+                            } else {
+                                setDragSourceSlot(null);
+                                setDragOverSlotId(null);
+                            }
+                        }}
+                        style={{
+                            borderColor: isDragMoveMode ? 'transparent' : '#0d9488',
+                            background: isDragMoveMode ? '#0d9488' : undefined,
+                            color: isDragMoveMode ? 'white' : '#0d9488',
+                            fontWeight: 700
+                        }}
+                        title="Arrastrá círculos de equipos con el mouse para moverlos o intercambiarlos entre posiciones"
+                    >
+                        {isDragMoveMode ? "Salir Modo Mover" : "Modo Mover"}
+                    </Button>
                     <Button 
                         variant={isAuditMode ? "primary" : "outline"} 
                         icon={ClipboardCheck}
                         onClick={() => {
                             setIsAuditMode(!isAuditMode);
                             setIsMappingMode(false);
+                            setIsDragMoveMode(false);
+                            setDragSourceSlot(null);
+                            setDragOverSlotId(null);
                             setAuditLocation(null);
                         }}
                         style={{ borderColor: isAuditMode ? 'transparent' : '#8b5cf6', color: isAuditMode ? 'white' : '#8b5cf6' }}
@@ -6150,7 +6304,12 @@ export default function WarehousePage() {
                     <Button 
                         variant={isMappingMode ? "primary" : "outline"} 
                         icon={ScanLine}
-                        onClick={toggleScanMode}
+                        onClick={() => {
+                            setIsDragMoveMode(false);
+                            setDragSourceSlot(null);
+                            setDragOverSlotId(null);
+                            toggleScanMode();
+                        }}
                     >
                         {isMappingMode ? "Cancelar Mapeo" : "Modo Escaneo"}
                     </Button>
@@ -6162,6 +6321,72 @@ export default function WarehousePage() {
                     }}>Nueva Ubicación</Button>
                 </div>
             </div>
+
+            {isDragMoveMode && (
+                <div style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    flexWrap: 'wrap',
+                    gap: '0.75rem',
+                    padding: '0.7rem 1rem',
+                    marginBottom: '1rem',
+                    borderRadius: '10px',
+                    background: 'rgba(13, 148, 136, 0.08)',
+                    border: '1.5px solid rgba(13, 148, 136, 0.35)',
+                    color: '#0f766e',
+                    fontSize: '0.84rem'
+                }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', fontWeight: 600 }}>
+                        <Move size={16} />
+                        <span>
+                            <strong>Modo Mover activo:</strong> arrastrá cualquier círculo ocupado hacia otra posición (incluso entre distintas repisas). Soltá en un círculo libre para mover o sobre uno ocupado para <strong>intercambiar</strong>.
+                            {isMovingDrag ? ' Guardando movimiento...' : ''}
+                        </span>
+                    </div>
+                    <button
+                        type="button"
+                        onClick={() => {
+                            setIsDragMoveMode(false);
+                            setDragSourceSlot(null);
+                            setDragOverSlotId(null);
+                        }}
+                        style={{
+                            background: '#0d9488',
+                            color: '#fff',
+                            border: 'none',
+                            borderRadius: '6px',
+                            padding: '4px 10px',
+                            fontSize: '0.75rem',
+                            fontWeight: 700,
+                            cursor: 'pointer'
+                        }}
+                    >
+                        Finalizar
+                    </button>
+                </div>
+            )}
+
+            {dragMoveToast && (
+                <div style={{
+                    position: 'fixed',
+                    bottom: '24px',
+                    right: '24px',
+                    zIndex: 99999,
+                    padding: '0.75rem 1.15rem',
+                    borderRadius: '10px',
+                    background: dragMoveToast.type === 'error' ? '#dc2626' : '#0f766e',
+                    color: '#ffffff',
+                    fontWeight: 700,
+                    fontSize: '0.86rem',
+                    boxShadow: '0 10px 25px rgba(0,0,0,0.22)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.5rem'
+                }}>
+                    {dragMoveToast.text}
+                </div>
+            )}
 
             {/* Dashboard grid structure */}
             <div style={{ display: 'grid', gridTemplateColumns: '320px 1fr', gap: '1.5rem', alignItems: 'start' }} className="flex-mobile-column">
