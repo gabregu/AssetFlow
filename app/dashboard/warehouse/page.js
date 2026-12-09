@@ -792,6 +792,7 @@ export default function WarehousePage() {
     const [isAuditMode, setIsAuditMode] = useState(false);
     const [isDragMoveMode, setIsDragMoveMode] = useState(false);
     const [dragSourceSlot, setDragSourceSlot] = useState(null); // { locId, assetIds, count }
+    const dragSourceRef = useRef(null);
     const [dragOverSlotId, setDragOverSlotId] = useState(null);
     const [isMovingDrag, setIsMovingDrag] = useState(false);
     const [dragMoveToast, setDragMoveToast] = useState(null);
@@ -800,14 +801,67 @@ export default function WarehousePage() {
     const showDragToast = useCallback((text, type = 'success') => {
         setDragMoveToast({ text, type });
         if (dragToastTimerRef.current) clearTimeout(dragToastTimerRef.current);
-        dragToastTimerRef.current = setTimeout(() => setDragMoveToast(null), 3500);
+        dragToastTimerRef.current = setTimeout(() => setDragMoveToast(null), 4000);
     }, []);
 
-    const handleDropAssetOnSlot = useCallback(async (targetLocId, targetAssets = []) => {
-        if (!dragSourceSlot || isMovingDrag) return;
-        const sourceLocId = dragSourceSlot.locId;
-        const sourceIds = dragSourceSlot.assetIds || [];
+    const ensureDepLocationExists = useCallback(async (rawLocId) => {
+        const parsedDep = parseDepLocation(rawLocId);
+        const canonicalId = parsedDep ? parsedDep.canonicalLocId : rawLocId;
+        if (!parsedDep) return canonicalId;
 
+        const locationCountry = sanitizeCountryForLocation(countryFilter);
+        const exactRowExists = warehouseLocations.some(l => l.id === canonicalId);
+        const clientRowExists = warehouseLocations.some(
+            l => isCountryMatch(l.country, countryFilter) && isSameWarehouseLocation(l.id, canonicalId)
+        );
+
+        if (!exactRowExists) {
+            const resAdd = await addWarehouseLocation({
+                aisle: parsedDep.canonicalAisle,
+                section: parsedDep.estante,
+                level: parsedDep.pos,
+                id: canonicalId,
+                country: locationCountry
+            });
+            if (resAdd?.error && resAdd.error.code !== '23505') {
+                throw new Error(resAdd.error.message || `No se pudo crear la ubicación ${canonicalId}`);
+            }
+            if (resAdd?.error?.code === '23505' && !clientRowExists) {
+                const resClient = await addWarehouseLocation({
+                    aisle: parsedDep.canonicalAisle,
+                    section: parsedDep.estante,
+                    level: parsedDep.pos,
+                    id: `${canonicalId}__${locationCountry}`,
+                    country: locationCountry
+                });
+                if (resClient?.error && resClient.error.code !== '23505') {
+                    throw new Error(resClient.error.message || `No se pudo registrar la ubicación ${canonicalId}`);
+                }
+            }
+        } else if (!clientRowExists) {
+            const resClient = await addWarehouseLocation({
+                aisle: parsedDep.canonicalAisle,
+                section: parsedDep.estante,
+                level: parsedDep.pos,
+                id: `${canonicalId}__${locationCountry}`,
+                country: locationCountry
+            });
+            if (resClient?.error && resClient.error.code !== '23505') {
+                throw new Error(resClient.error.message || `No se pudo registrar la ubicación ${canonicalId}`);
+            }
+        }
+        return canonicalId;
+    }, [warehouseLocations, countryFilter, addWarehouseLocation]);
+
+    const handleDropAssetOnSlot = useCallback(async (targetLocId, targetAssets = [], droppedPayload = null) => {
+        if (isMovingDrag) return;
+        const activeSource = droppedPayload || dragSourceRef.current || dragSourceSlot;
+        if (!activeSource) return;
+
+        const sourceLocId = activeSource.locId;
+        const sourceIds = activeSource.assetIds || [];
+
+        dragSourceRef.current = null;
         setDragOverSlotId(null);
         setDragSourceSlot(null);
 
@@ -818,33 +872,37 @@ export default function WarehousePage() {
 
         setIsMovingDrag(true);
         try {
+            const finalTargetId = await ensureDepLocationExists(targetLocId);
+
             if (targetAssets.length > 0) {
                 const targetLabels = targetAssets.map(a => a.serial || a.name).join(', ');
                 const confirmed = window.confirm(
-                    `La posición ${targetLocId} ya tiene ${targetAssets.length} equipo(s) (${targetLabels}).\n\n` +
-                    `¿Querés INTERCAMBIAR las posiciones entre ${sourceLocId} y ${targetLocId}?\n` +
+                    `La posición ${finalTargetId} ya tiene ${targetAssets.length} equipo(s) (${targetLabels}).\n\n` +
+                    `¿Querés INTERCAMBIAR las posiciones entre ${sourceLocId} y ${finalTargetId}?\n` +
                     `(Aceptar = Intercambiar lugares | Cancelar = No mover)`
                 );
                 if (!confirmed) return;
 
+                const finalSourceId = await ensureDepLocationExists(sourceLocId);
+
                 for (const a of sourceAssets) {
-                    const res = await mapAssetToLocation(a.id, targetLocId);
+                    const res = await mapAssetToLocation(a.id, finalTargetId);
                     if (res?.error) throw new Error(res.error.message || 'Error moviendo equipo');
                 }
                 for (const b of targetAssets) {
-                    const res = await mapAssetToLocation(b.id, sourceLocId);
+                    const res = await mapAssetToLocation(b.id, finalSourceId);
                     if (res?.error) throw new Error(res.error.message || 'Error intercambiando equipo');
                 }
-                showDragToast(`⇄ Intercambiados: ${sourceLocId} ⇄ ${targetLocId}`, 'success');
+                showDragToast(`⇄ Intercambiados: ${finalSourceId} ⇄ ${finalTargetId}`, 'success');
             } else {
                 for (const a of sourceAssets) {
-                    const res = await mapAssetToLocation(a.id, targetLocId);
+                    const res = await mapAssetToLocation(a.id, finalTargetId);
                     if (res?.error) throw new Error(res.error.message || 'Error moviendo equipo');
                 }
                 const label = sourceAssets.length > 1
                     ? `${sourceAssets.length} equipos`
                     : (sourceAssets[0].serial || sourceAssets[0].name || 'Equipo');
-                showDragToast(`✓ ${label} movido: ${sourceLocId} → ${targetLocId}`, 'success');
+                showDragToast(`✓ ${label} movido: ${sourceLocId} → ${finalTargetId}`, 'success');
             }
             setSelectedLocation(null);
         } catch (err) {
@@ -853,7 +911,7 @@ export default function WarehousePage() {
         } finally {
             setIsMovingDrag(false);
         }
-    }, [dragSourceSlot, isMovingDrag, assets, mapAssetToLocation, showDragToast]);
+    }, [dragSourceSlot, isMovingDrag, assets, ensureDepLocationExists, mapAssetToLocation, showDragToast]);
     const [mappingStep, setMappingStep] = useState(1); // 1: Scan Asset, 2: Scan Location
     const [scannedAsset, setScannedAsset] = useState(null);
 
@@ -4400,7 +4458,7 @@ export default function WarehousePage() {
                                             <div 
                                                 key={`pos-${pos}`}
                                                 onDragOver={(e) => {
-                                                    if (!isDragMoveMode || !dragSourceSlot) return;
+                                                    if (!isDragMoveMode || (!dragSourceRef.current && !dragSourceSlot)) return;
                                                     e.preventDefault();
                                                     e.dataTransfer.dropEffect = 'move';
                                                     if (dragOverSlotId !== locId) setDragOverSlotId(locId);
@@ -4413,7 +4471,12 @@ export default function WarehousePage() {
                                                 onDrop={(e) => {
                                                     e.preventDefault();
                                                     if (!isDragMoveMode) return;
-                                                    handleDropAssetOnSlot(locId, locationAssets);
+                                                    let parsedPayload = null;
+                                                    try {
+                                                        const raw = e.dataTransfer.getData('text/plain');
+                                                        if (raw && raw.startsWith('{')) parsedPayload = JSON.parse(raw);
+                                                    } catch (_) {}
+                                                    handleDropAssetOnSlot(locId, locationAssets, parsedPayload);
                                                 }}
                                                 style={{
                                                     display: 'flex',
@@ -4432,16 +4495,21 @@ export default function WarehousePage() {
                                                             e.preventDefault();
                                                             return;
                                                         }
-                                                        e.dataTransfer.effectAllowed = 'move';
-                                                        e.dataTransfer.setData('text/plain', locId);
-                                                        setSelectedLocation(null);
-                                                        setDragSourceSlot({
+                                                        const payload = {
                                                             locId,
                                                             assetIds: locationAssets.map(a => a.id),
                                                             count: assetCount
+                                                        };
+                                                        dragSourceRef.current = payload;
+                                                        e.dataTransfer.effectAllowed = 'move';
+                                                        e.dataTransfer.setData('text/plain', JSON.stringify(payload));
+                                                        requestAnimationFrame(() => {
+                                                            setSelectedLocation(null);
+                                                            setDragSourceSlot(payload);
                                                         });
                                                     }}
                                                     onDragEnd={() => {
+                                                        dragSourceRef.current = null;
                                                         setDragSourceSlot(null);
                                                         setDragOverSlotId(null);
                                                     }}
