@@ -122,13 +122,15 @@ export default function AssociatedCasesCard({
                 await deleteLogisticsTask(task.id);
             } else {
                 // Si era un sub-caso solo en JSON (aún no promovido a logistics_tasks), archivarlo vía RPC en Papelera
-                await supabase.rpc('archive_subcase_to_trash', {
-                    p_ticket_id: ticket.id,
-                    p_client: ticket.client || null,
-                    p_case_number: caseNum ? String(caseNum).trim() : '',
-                    p_subject: task.subject || 'Caso asociado',
-                    p_payload: task
-                }).catch(() => {});
+                try {
+                    await supabase.rpc('archive_subcase_to_trash', {
+                        p_ticket_id: ticket.id,
+                        p_client: ticket.client || null,
+                        p_case_number: caseNum ? String(caseNum).trim() : '',
+                        p_subject: task.subject || 'Caso asociado',
+                        p_payload: task
+                    });
+                } catch (_) {}
             }
 
             // 2. Desasociar del JSON del ticket y agregar a excluidos para evitar re-vinculación automática

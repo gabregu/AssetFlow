@@ -109,7 +109,9 @@ export default function TrashBinPage() {
 
         try {
             // Limpiar silenciosamente ítems vencidos (> 7 días)
-            await supabase.rpc('purge_expired_trash').catch(() => {});
+            try {
+                await supabase.rpc('purge_expired_trash');
+            } catch (_) {}
 
             const { data, error } = await supabase
                 .from('trash_bin')
