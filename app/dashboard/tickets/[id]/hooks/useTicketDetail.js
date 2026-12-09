@@ -827,23 +827,29 @@ export function useTicketDetail() {
 
 
 
-    const handleUnlinkCase = async (caseToUnlink) => {
+    const handleUnlinkCase = async (caseToUnlink, { skipConfirm = false } = {}) => {
         const caseNum = caseToUnlink.caseNumber || caseToUnlink.case_number;
         const subject = caseToUnlink.subject || caseToUnlink.type || 'Caso Desvinculado';
         
-        if (!confirm(`¿Estás seguro de que deseas desvincular el caso ${caseNum} y convertirlo en un servicio independiente?`)) {
+        if (!skipConfirm && !confirm(`¿Estás seguro de que deseas desvincular el caso ${caseNum} y convertirlo en un servicio independiente?`)) {
             return;
         }
 
         try {
+            const isRec = /collection|recupero|recovery|recolecci|retiro|baja/i.test(subject);
             const newTicketData = {
-                subject: `[SFDC-${caseNum}] ${subject}`,
+                subject: caseNum ? `[SFDC-${caseNum}] ${subject}` : subject,
+                salesforceCase: caseNum || null,
                 requester: ticket.requester,
                 priority: caseToUnlink.priority === 'High' ? 'Alta' : 'Media',
                 status: 'Pendiente',
                 client: ticket.client,
                 internalNotes: [`=== DESVINCULADO ===\nEste caso fue desvinculado del servicio original ${ticket.id} el ${new Date().toLocaleString()}`],
-                logistics: { ...ticket.logistics, address: caseToUnlink.logistics?.address || ticket.logistics?.address || '' },
+                logistics: {
+                    ...ticket.logistics,
+                    address: caseToUnlink.address || caseToUnlink.logistics?.address || ticket.logistics?.address || '',
+                    type: isRec ? 'Recolección' : (ticket.logistics?.type || 'Entrega')
+                },
                 associatedCases: [{
                     caseNumber: caseNum,
                     subject: subject,
@@ -854,13 +860,15 @@ export function useTicketDetail() {
                 }]
             };
 
-            await addTicket(newTicketData);
+            const created = await addTicket(newTicketData);
 
             if (caseToUnlink.id && caseToUnlink.ticket_id) {
                 await deleteLogisticsTask(caseToUnlink.id);
             }
 
-            let newAssociatedCases = (ticket.associatedCases || []).filter(ac => ac.caseNumber !== caseNum);
+            let newAssociatedCases = (ticket.associatedCases || []).filter(ac => String(ac.caseNumber || '').trim() !== String(caseNum || '').trim());
+            const currentExcluded = ticket.excludedCases || [];
+            const newExcludedCases = caseNum ? [...new Set([...currentExcluded, String(caseNum).trim()])] : currentExcluded;
             let newSubject = ticket.subject;
             
             if (newAssociatedCases.length <= 1) {
@@ -871,11 +879,12 @@ export function useTicketDetail() {
 
             await updateTicket(ticket.id, {
                 associatedCases: newAssociatedCases,
+                excludedCases: newExcludedCases,
                 subject: newSubject,
-                internalNotes: [...(ticket.internalNotes || []), `=== CASO DESVINCULADO ===\nEl caso ${caseNum} fue extraído a un nuevo servicio independiente el ${new Date().toLocaleString()}`]
+                internalNotes: [...(ticket.internalNotes || []), `=== CASO DESVINCULADO ===\nEl caso ${caseNum} fue extraído a un nuevo servicio independiente (${created?.id || 'nuevo'}) el ${new Date().toLocaleString()}`]
             });
 
-            alert('Caso desvinculado exitosamente.');
+            alert(`Caso desvinculado exitosamente${created?.id ? ` en el nuevo servicio ${created.id}` : ''}.`);
         } catch (error) {
             console.error('Error desvinculando caso:', error);
             alert('Error al desvincular el caso: ' + error.message);

@@ -1,7 +1,9 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Card } from '@/app/components/ui/Card';
 import { Badge } from '@/app/components/ui/Badge';
 import { Button } from '@/app/components/ui/Button';
+import { Modal } from '@/app/components/ui/Modal';
+import { supabase } from '@/lib/supabase';
 import { ExternalLink, Check, Plus, Trash2, Lock, Package, RotateCcw } from 'lucide-react';
 
 // --- Helpers: Staged Workflow Type Detection ---
@@ -105,6 +107,60 @@ export default function AssociatedCasesCard({
     setShowAutoCases,
     handleUnlinkCase
 }) {
+    const [pendingRemoveCase, setPendingRemoveCase] = useState(null); // { task, index, canSeparate }
+    const [isProcessingRemove, setIsProcessingRemove] = useState(false);
+
+    const handleConfirmSendToTrash = async () => {
+        if (!pendingRemoveCase || isProcessingRemove) return;
+        const { task, index } = pendingRemoveCase;
+        const caseNum = task.caseNumber || task.case_number;
+        setIsProcessingRemove(true);
+
+        try {
+            // 1. Si es una tarea de la base de datos, el trigger BEFORE DELETE la archiva automáticamente en trash_bin
+            if (task.id && deleteLogisticsTask) {
+                await deleteLogisticsTask(task.id);
+            } else {
+                // Si era un sub-caso solo en JSON (aún no promovido a logistics_tasks), archivarlo vía RPC en Papelera
+                await supabase.rpc('archive_subcase_to_trash', {
+                    p_ticket_id: ticket.id,
+                    p_client: ticket.client || null,
+                    p_case_number: caseNum ? String(caseNum).trim() : '',
+                    p_subject: task.subject || 'Caso asociado',
+                    p_payload: task
+                }).catch(() => {});
+            }
+
+            // 2. Desasociar del JSON del ticket y agregar a excluidos para evitar re-vinculación automática
+            const updatedCases = (editedData?.associatedCases || []).filter(c =>
+                String(c.caseNumber).trim() !== String(caseNum).trim()
+            );
+            const currentExcluded = editedData?.excludedCases || [];
+            const updatedExcluded = caseNum
+                ? [...new Set([...currentExcluded, String(caseNum).trim()])]
+                : currentExcluded;
+
+            if (setEditedData) {
+                setEditedData(prev => ({
+                    ...prev,
+                    associatedCases: updatedCases,
+                    excludedCases: updatedExcluded
+                }));
+            }
+            if (updateTicket) {
+                await updateTicket(ticket.id, {
+                    associatedCases: updatedCases,
+                    excludedCases: updatedExcluded
+                });
+            }
+
+            if (selectedCaseIndex === index) setSelectedCaseIndex(null);
+            setPendingRemoveCase(null);
+        } finally {
+            setIsProcessingRemove(false);
+        }
+    };
+
     const hasAutomaticCases = 
         (editedData?.associatedCases && editedData.associatedCases.some(c => c.caseNumber && c.caseNumber !== 'Caso Principal' && /^\d+$/.test(String(c.caseNumber).trim()))) ||
         (ticketTasks && ticketTasks.some(t => {
@@ -241,48 +297,20 @@ export default function AssociatedCasesCard({
                                         </button>
                                     )}
                                     <button 
-                                         onClick={async (e) => {
-                                             e.stopPropagation();
-                                             if (window.confirm(`¿Seguro que deseas eliminar el caso ${task.caseNumber || 'asociado'}?`)) {
-                                                 const caseNum = task.caseNumber || task.case_number;
-                                                 
-                                                 // 1. Si es una tarea de la base de datos, la eliminamos físicamente
-                                                 if (task.id && deleteLogisticsTask) {
-                                                     await deleteLogisticsTask(task.id);
-                                                 }
-                                                 
-                                                 // 2. Siempre desasociamos del JSON del ticket y agregamos a excluidos para evitar re-vinculaciones automáticas
-                                                 const updatedCases = (editedData?.associatedCases || []).filter(c => 
-                                                     String(c.caseNumber).trim() !== String(caseNum).trim()
-                                                 );
-                                                 const currentExcluded = editedData?.excludedCases || [];
-                                                 const updatedExcluded = caseNum 
-                                                     ? [...new Set([...currentExcluded, caseNum])]
-                                                     : currentExcluded;
-                                                     
-                                                 if (setEditedData) {
-                                                     setEditedData(prev => ({ 
-                                                         ...prev, 
-                                                         associatedCases: updatedCases, 
-                                                         excludedCases: updatedExcluded 
-                                                     }));
-                                                 }
-                                                 if (updateTicket) {
-                                                     await updateTicket(ticket.id, { 
-                                                         associatedCases: updatedCases, 
-                                                         excludedCases: updatedExcluded 
-                                                     });
-                                                 }
-                                                 
-                                                 if (selectedCaseIndex === index) setSelectedCaseIndex(null);
-                                             }
-                                         }}
+                                        onClick={(e) => {
+                                            e.stopPropagation();
+                                            setPendingRemoveCase({
+                                                task,
+                                                index,
+                                                canSeparate: Boolean(handleUnlinkCase && !isLinkedToMain)
+                                            });
+                                        }}
                                         style={{ 
                                             background: 'transparent', border: 'none', color: isSelected ? 'rgba(255,255,255,0.8)' : 'var(--accent-red, #ef4444)', 
                                             cursor: 'pointer', padding: '4px', display: 'flex', alignItems: 'center',
                                             borderRadius: '4px'
                                         }}
-                                        title="Eliminar caso"
+                                        title="Quitar o separar caso"
                                     >
                                         <Trash2 size={16} />
                                     </button>
@@ -330,6 +358,84 @@ export default function AssociatedCasesCard({
                     Creación de caso asociado
                 </Button>
             </div>
+
+            {/* Modal claro: Separar en nuevo servicio vs Enviar a Papelera */}
+            <Modal
+                isOpen={Boolean(pendingRemoveCase)}
+                onClose={() => { if (!isProcessingRemove) setPendingRemoveCase(null); }}
+                title={`¿Qué querés hacer con el caso ${pendingRemoveCase?.task?.caseNumber || pendingRemoveCase?.task?.case_number || 'asociado'}?`}
+            >
+                {pendingRemoveCase && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+                        <div style={{
+                            padding: '0.75rem 0.9rem',
+                            borderRadius: '8px',
+                            background: 'var(--background)',
+                            border: '1px solid var(--border)'
+                        }}>
+                            <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#0369a1' }}>
+                                #{pendingRemoveCase.task.caseNumber || pendingRemoveCase.task.case_number || 'Sub-caso'}
+                            </div>
+                            <div style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--text-main)', marginTop: '2px' }}>
+                                {pendingRemoveCase.task.subject || 'Sin asunto'}
+                            </div>
+                        </div>
+
+                        <p style={{ margin: 0, fontSize: '0.84rem', color: 'var(--text-secondary)', lineHeight: 1.45 }}>
+                            Elegí si querés <strong>extraer este caso a un servicio nuevo independiente</strong> o <strong>quitarlo y enviarlo a la Papelera</strong> (donde el administrador podrá restaurarlo durante 7 días).
+                        </p>
+
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem', marginTop: '0.25rem' }}>
+                            {pendingRemoveCase.canSeparate && (
+                                <Button
+                                    variant="primary"
+                                    disabled={isProcessingRemove}
+                                    onClick={async () => {
+                                        setIsProcessingRemove(true);
+                                        try {
+                                            await handleUnlinkCase(pendingRemoveCase.task, { skipConfirm: true });
+                                            if (selectedCaseIndex === pendingRemoveCase.index) setSelectedCaseIndex(null);
+                                            setPendingRemoveCase(null);
+                                        } finally {
+                                            setIsProcessingRemove(false);
+                                        }
+                                    }}
+                                    style={{ width: '100%', justifyContent: 'center', padding: '0.75rem 1rem', fontWeight: 700 }}
+                                >
+                                    ↗ Separar en un servicio independiente
+                                </Button>
+                            )}
+
+                            <Button
+                                variant="danger"
+                                icon={Trash2}
+                                disabled={isProcessingRemove}
+                                onClick={handleConfirmSendToTrash}
+                                style={{
+                                    width: '100%',
+                                    justifyContent: 'center',
+                                    padding: '0.75rem 1rem',
+                                    fontWeight: 700,
+                                    background: '#dc2626',
+                                    color: '#ffffff',
+                                    borderColor: '#dc2626'
+                                }}
+                            >
+                                {isProcessingRemove ? 'Procesando...' : 'Quitar y enviar a Papelera (7 días)'}
+                            </Button>
+
+                            <Button
+                                variant="ghost"
+                                disabled={isProcessingRemove}
+                                onClick={() => setPendingRemoveCase(null)}
+                                style={{ width: '100%', justifyContent: 'center' }}
+                            >
+                                Cancelar
+                            </Button>
+                        </div>
+                    </div>
+                )}
+            </Modal>
             
             <style jsx>{`
                 .tracking-badge-hover:hover {

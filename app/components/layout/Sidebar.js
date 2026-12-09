@@ -2,7 +2,7 @@
 import React from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { LayoutDashboard, Ticket, Package, Truck, Settings, LogOut, FileText, X, DollarSign, History, Activity, TrendingUp, RefreshCcw, Map, Banknote, ClipboardList } from 'lucide-react';
+import { LayoutDashboard, Ticket, Package, Truck, Settings, LogOut, FileText, X, DollarSign, History, Activity, TrendingUp, RefreshCcw, Map, Banknote, ClipboardList, Trash2 } from 'lucide-react';
 import { useStore } from '../../../lib/store';
 
 import { Logo } from '../ui/Logo';
@@ -26,6 +26,7 @@ export function Sidebar({ isOpen, onClose }) {
         { name: 'Inventario', icon: Package, path: '/dashboard/inventory', roles: ['admin', 'Administrativo', 'Gerencial', 'user'] },
         { name: 'Mapeo Depósito', icon: Map, path: '/dashboard/warehouse', roles: ['admin', 'Administrativo', 'Gerencial'] },
         { name: 'Log Inventario', icon: ClipboardList, path: '/dashboard/inventory-log', roles: ['admin'] },
+        { name: 'Papelera', icon: Trash2, path: '/dashboard/trash', roles: ['admin'] },
     ];
 
     const personalItems = [
