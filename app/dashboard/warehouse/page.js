@@ -791,18 +791,48 @@ export default function WarehousePage() {
     const [isMappingMode, setIsMappingMode] = useState(false);
     const [isAuditMode, setIsAuditMode] = useState(false);
     const [isDragMoveMode, setIsDragMoveMode] = useState(false);
-    const [dragSourceSlot, setDragSourceSlot] = useState(null); // { locId, assetIds, count }
-    const dragSourceRef = useRef(null);
-    const [dragOverSlotId, setDragOverSlotId] = useState(null);
-    const [isMovingDrag, setIsMovingDrag] = useState(false);
+    const dragSourceRef = useRef(null); // { locId, assetIds, count }
+    const dragSourceElRef = useRef(null);
+    const dragOverElRef = useRef(null);
+    const isMovingDragRef = useRef(false);
     const [dragMoveToast, setDragMoveToast] = useState(null);
     const dragToastTimerRef = useRef(null);
+
+    const clearDragHighlights = useCallback(() => {
+        if (dragSourceElRef.current) {
+            dragSourceElRef.current.classList.remove('wh-drag-source');
+            dragSourceElRef.current = null;
+        }
+        if (dragOverElRef.current) {
+            dragOverElRef.current.classList.remove('wh-drag-target-empty', 'wh-drag-target-occupied');
+            dragOverElRef.current = null;
+        }
+    }, []);
 
     const showDragToast = useCallback((text, type = 'success') => {
         setDragMoveToast({ text, type });
         if (dragToastTimerRef.current) clearTimeout(dragToastTimerRef.current);
-        dragToastTimerRef.current = setTimeout(() => setDragMoveToast(null), 4000);
+        dragToastTimerRef.current = setTimeout(() => setDragMoveToast(null), 3500);
     }, []);
+
+    // Mapa O(1) de ubicación canónica -> activos del cliente actual (evita 650+ assets.filter por render)
+    const depAssetsByCanonicalLoc = useMemo(() => {
+        const map = new Map();
+        for (const a of assets) {
+            if (!a.locationId || !isCountryMatch(a.country, countryFilter)) continue;
+            const parsed = parseDepLocation(a.locationId);
+            const key = parsed
+                ? parsed.canonicalLocId
+                : String(a.locationId).split('__')[0].trim().toUpperCase();
+            let bucket = map.get(key);
+            if (!bucket) {
+                bucket = [];
+                map.set(key, bucket);
+            }
+            bucket.push(a);
+        }
+        return map;
+    }, [assets, countryFilter]);
 
     const ensureDepLocationExists = useCallback(async (rawLocId) => {
         const parsedDep = parseDepLocation(rawLocId);
@@ -854,64 +884,69 @@ export default function WarehousePage() {
     }, [warehouseLocations, countryFilter, addWarehouseLocation]);
 
     const handleDropAssetOnSlot = useCallback(async (targetLocId, targetAssets = [], droppedPayload = null) => {
-        if (isMovingDrag) return;
-        const activeSource = droppedPayload || dragSourceRef.current || dragSourceSlot;
-        if (!activeSource) return;
+        if (isMovingDragRef.current) return;
+        const activeSource = droppedPayload || dragSourceRef.current;
+        dragSourceRef.current = null;
+        clearDragHighlights();
 
+        if (!activeSource) return;
         const sourceLocId = activeSource.locId;
         const sourceIds = activeSource.assetIds || [];
-
-        dragSourceRef.current = null;
-        setDragOverSlotId(null);
-        setDragSourceSlot(null);
 
         if (!sourceLocId || !targetLocId || isSameWarehouseLocation(sourceLocId, targetLocId)) return;
 
         const sourceAssets = assets.filter(a => sourceIds.includes(a.id));
         if (sourceAssets.length === 0) return;
 
-        setIsMovingDrag(true);
+        const parsedTarget = parseDepLocation(targetLocId);
+        const canonicalTargetId = parsedTarget ? parsedTarget.canonicalLocId : targetLocId;
+        const parsedSource = parseDepLocation(sourceLocId);
+        const canonicalSourceId = parsedSource ? parsedSource.canonicalLocId : sourceLocId;
+
+        if (targetAssets.length > 0) {
+            const targetLabels = targetAssets.map(a => a.serial || a.name).join(', ');
+            const confirmed = window.confirm(
+                `La posición ${canonicalTargetId} ya tiene ${targetAssets.length} equipo(s) (${targetLabels}).\n\n` +
+                `¿Querés INTERCAMBIAR las posiciones entre ${canonicalSourceId} y ${canonicalTargetId}?\n` +
+                `(Aceptar = Intercambiar lugares | Cancelar = No mover)`
+            );
+            if (!confirmed) return;
+        }
+
+        isMovingDragRef.current = true;
         try {
-            const finalTargetId = await ensureDepLocationExists(targetLocId);
-
             if (targetAssets.length > 0) {
-                const targetLabels = targetAssets.map(a => a.serial || a.name).join(', ');
-                const confirmed = window.confirm(
-                    `La posición ${finalTargetId} ya tiene ${targetAssets.length} equipo(s) (${targetLabels}).\n\n` +
-                    `¿Querés INTERCAMBIAR las posiciones entre ${sourceLocId} y ${finalTargetId}?\n` +
-                    `(Aceptar = Intercambiar lugares | Cancelar = No mover)`
-                );
-                if (!confirmed) return;
+                const ensureBoth = Promise.all([
+                    ensureDepLocationExists(canonicalTargetId),
+                    ensureDepLocationExists(canonicalSourceId)
+                ]);
 
-                const finalSourceId = await ensureDepLocationExists(sourceLocId);
-
-                for (const a of sourceAssets) {
-                    const res = await mapAssetToLocation(a.id, finalTargetId);
-                    if (res?.error) throw new Error(res.error.message || 'Error moviendo equipo');
-                }
-                for (const b of targetAssets) {
-                    const res = await mapAssetToLocation(b.id, finalSourceId);
-                    if (res?.error) throw new Error(res.error.message || 'Error intercambiando equipo');
-                }
-                showDragToast(`⇄ Intercambiados: ${finalSourceId} ⇄ ${finalTargetId}`, 'success');
+                const results = await Promise.all([
+                    ...sourceAssets.map(a => mapAssetToLocation(a.id, canonicalTargetId, { beforeUpdate: () => ensureBoth })),
+                    ...targetAssets.map(b => mapAssetToLocation(b.id, canonicalSourceId, { beforeUpdate: () => ensureBoth }))
+                ]);
+                const failed = results.find(r => r?.error);
+                if (failed) throw new Error(failed.error.message || 'Error intercambiando equipos');
+                showDragToast(`⇄ Intercambiados: ${canonicalSourceId} ⇄ ${canonicalTargetId}`, 'success');
             } else {
-                for (const a of sourceAssets) {
-                    const res = await mapAssetToLocation(a.id, finalTargetId);
-                    if (res?.error) throw new Error(res.error.message || 'Error moviendo equipo');
-                }
+                const ensureTarget = ensureDepLocationExists(canonicalTargetId);
+                const results = await Promise.all(
+                    sourceAssets.map(a => mapAssetToLocation(a.id, canonicalTargetId, { beforeUpdate: () => ensureTarget }))
+                );
+                const failed = results.find(r => r?.error);
+                if (failed) throw new Error(failed.error.message || 'Error moviendo equipo');
                 const label = sourceAssets.length > 1
                     ? `${sourceAssets.length} equipos`
                     : (sourceAssets[0].serial || sourceAssets[0].name || 'Equipo');
-                showDragToast(`✓ ${label} movido: ${sourceLocId} → ${finalTargetId}`, 'success');
+                showDragToast(`✓ ${label} movido: ${canonicalSourceId} → ${canonicalTargetId}`, 'success');
             }
-            setSelectedLocation(null);
         } catch (err) {
             console.error('Error al mover por Drag & Drop:', err);
             showDragToast(`✕ Error al mover: ${err?.message || 'Intentá nuevamente'}`, 'error');
         } finally {
-            setIsMovingDrag(false);
+            isMovingDragRef.current = false;
         }
-    }, [dragSourceSlot, isMovingDrag, assets, ensureDepLocationExists, mapAssetToLocation, showDragToast]);
+    }, [assets, clearDragHighlights, ensureDepLocationExists, mapAssetToLocation, showDragToast]);
     const [mappingStep, setMappingStep] = useState(1); // 1: Scan Asset, 2: Scan Location
     const [scannedAsset, setScannedAsset] = useState(null);
 
@@ -4423,8 +4458,8 @@ export default function WarehousePage() {
                                 <div style={{ display: 'grid', gridTemplateColumns: `repeat(${config.cols}, 1fr)`, gap: '6px', flex: 1, position: 'relative' }}>
                                     {posIndices.map(pos => {
                                         const locId = `${aisle}-${estante}-${pos}`;
-                                        const loc = locations.find(l => isSameWarehouseLocation(l.id, locId)) || { id: locId };
-                                        const locationAssets = assets.filter(a => isCountryMatch(a.country, countryFilter) && isSameWarehouseLocation(a.locationId, locId));
+                                        const normLocId = (locId || '').toUpperCase().trim();
+                                        const locationAssets = depAssetsByCanonicalLoc.get(normLocId) || [];
                                         const assetCount = locationAssets.length;
                                         
                                         const isSelected = isSameWarehouseLocation(selectedLocation?.id, locId) || isSameWarehouseLocation(auditLocation?.id, locId);
@@ -4443,7 +4478,6 @@ export default function WarehousePage() {
                                             borderColor = '#db2777';
                                         }
 
-                                        const normLocId = (locId || '').toUpperCase().trim();
                                         const isHighlighted = hasActiveSearch && (
                                             highlightedLocationIds.has(locId) || 
                                             highlightedLocationIds.has(normLocId)
@@ -4452,20 +4486,33 @@ export default function WarehousePage() {
                                         const alignLeft = pos > (config.cols / 2);
                                         const alignTop = estante >= config.rows - 1;
                                         const alignBottom = estante <= 2;
-                                        const isDragSource = isDragMoveMode && dragSourceSlot && isSameWarehouseLocation(dragSourceSlot.locId, locId);
-                                        const isDragTarget = isDragMoveMode && dragOverSlotId && isSameWarehouseLocation(dragOverSlotId, locId) && !isDragSource;
                                         return (
                                             <div 
                                                 key={`pos-${pos}`}
                                                 onDragOver={(e) => {
-                                                    if (!isDragMoveMode || (!dragSourceRef.current && !dragSourceSlot)) return;
+                                                    if (!isDragMoveMode || !dragSourceRef.current) return;
                                                     e.preventDefault();
                                                     e.dataTransfer.dropEffect = 'move';
-                                                    if (dragOverSlotId !== locId) setDragOverSlotId(locId);
+                                                    const slotEl = e.currentTarget.querySelector('[data-warehouse-slot="true"]');
+                                                    if (slotEl && dragOverElRef.current !== slotEl) {
+                                                        if (dragOverElRef.current) {
+                                                            dragOverElRef.current.classList.remove('wh-drag-target-empty', 'wh-drag-target-occupied');
+                                                        }
+                                                        if (!isSameWarehouseLocation(dragSourceRef.current.locId, locId)) {
+                                                            slotEl.classList.add(assetCount > 0 ? 'wh-drag-target-occupied' : 'wh-drag-target-empty');
+                                                            dragOverElRef.current = slotEl;
+                                                        } else {
+                                                            dragOverElRef.current = null;
+                                                        }
+                                                    }
                                                 }}
                                                 onDragLeave={(e) => {
-                                                    if (!e.currentTarget.contains(e.relatedTarget) && dragOverSlotId === locId) {
-                                                        setDragOverSlotId(null);
+                                                    if (!e.currentTarget.contains(e.relatedTarget)) {
+                                                        const slotEl = e.currentTarget.querySelector('[data-warehouse-slot="true"]');
+                                                        if (slotEl && dragOverElRef.current === slotEl) {
+                                                            slotEl.classList.remove('wh-drag-target-empty', 'wh-drag-target-occupied');
+                                                            dragOverElRef.current = null;
+                                                        }
                                                     }
                                                 }}
                                                 onDrop={(e) => {
@@ -4485,13 +4532,13 @@ export default function WarehousePage() {
                                                     gap: '4px',
                                                     padding: isDragMoveMode ? '3px 0' : 0,
                                                     position: 'relative',
-                                                    zIndex: isSelected ? 1001 : (isDragTarget ? 100 : 1)
+                                                    zIndex: isSelected ? 1001 : 1
                                                 }}
                                             >
                                                 <div 
-                                                    draggable={isDragMoveMode && assetCount > 0 && !isMovingDrag}
+                                                    draggable={isDragMoveMode && assetCount > 0}
                                                     onDragStart={(e) => {
-                                                        if (!isDragMoveMode || assetCount === 0 || isMovingDrag) {
+                                                        if (!isDragMoveMode || assetCount === 0 || isMovingDragRef.current) {
                                                             e.preventDefault();
                                                             return;
                                                         }
@@ -4503,15 +4550,18 @@ export default function WarehousePage() {
                                                         dragSourceRef.current = payload;
                                                         e.dataTransfer.effectAllowed = 'move';
                                                         e.dataTransfer.setData('text/plain', JSON.stringify(payload));
+                                                        const el = e.currentTarget;
                                                         requestAnimationFrame(() => {
-                                                            setSelectedLocation(null);
-                                                            setDragSourceSlot(payload);
+                                                            if (dragSourceElRef.current && dragSourceElRef.current !== el) {
+                                                                dragSourceElRef.current.classList.remove('wh-drag-source');
+                                                            }
+                                                            el.classList.add('wh-drag-source');
+                                                            dragSourceElRef.current = el;
                                                         });
                                                     }}
                                                     onDragEnd={() => {
                                                         dragSourceRef.current = null;
-                                                        setDragSourceSlot(null);
-                                                        setDragOverSlotId(null);
+                                                        clearDragHighlights();
                                                     }}
                                                     onClick={(e) => handleScanLocation(locId, e)} 
                                                     data-warehouse-slot="true" 
@@ -4527,25 +4577,16 @@ export default function WarehousePage() {
                                                         width: '22px',
                                                         height: '22px',
                                                         borderRadius: '50%',
-                                                        background: isDragTarget
-                                                            ? (assetCount > 0 ? 'rgba(217, 119, 6, 0.35)' : 'rgba(13, 148, 136, 0.28)')
-                                                            : (isSelected ? '#eab308' : bgColor),
-                                                        border: isDragTarget
-                                                            ? `2px dashed ${assetCount > 0 ? '#d97706' : '#0d9488'}`
-                                                            : isDragSource
-                                                                ? '2px dashed #0d9488'
-                                                                : isSelected
-                                                                    ? `2px solid ${isAuditMode ? '#6d28d9' : '#ca8a04'}`
-                                                                    : (isDragMoveMode && assetCount === 0 ? '1.5px dashed #94a3b8' : `1px solid ${borderColor}`),
+                                                        background: isSelected ? '#eab308' : bgColor,
+                                                        border: isSelected
+                                                            ? `2px solid ${isAuditMode ? '#6d28d9' : '#ca8a04'}`
+                                                            : (isDragMoveMode && assetCount === 0 ? '1.5px dashed #94a3b8' : `1px solid ${borderColor}`),
                                                         cursor: isDragMoveMode ? (assetCount > 0 ? 'grab' : 'copy') : 'pointer',
-                                                        transform: isDragTarget ? 'scale(1.35)' : (isDragSource ? 'scale(0.85)' : 'scale(1)'),
-                                                        transition: 'all 0.15s ease',
-                                                        boxShadow: isDragTarget
-                                                            ? `0 0 0 4px ${assetCount > 0 ? 'rgba(217, 119, 6, 0.25)' : 'rgba(13, 148, 136, 0.22)'}`
-                                                            : (isSelected ? '0 0 8px rgba(234,179,8,0.4)' : 'none'),
-                                                        opacity: isDragSource ? 0.35 : (isNotHighlighted ? 0.2 : (assetCount > 0 ? 1 : (isDragMoveMode ? 0.72 : 0.4))),
+                                                        transition: 'transform 0.12s ease, box-shadow 0.12s ease, opacity 0.12s ease',
+                                                        boxShadow: isSelected ? '0 0 8px rgba(234,179,8,0.4)' : 'none',
+                                                        opacity: isNotHighlighted ? 0.2 : (assetCount > 0 ? 1 : (isDragMoveMode ? 0.72 : 0.4)),
                                                         position: 'relative',
-                                                        zIndex: isSelected ? 1002 : (isDragTarget ? 101 : (isHighlighted ? 99 : 1))
+                                                        zIndex: isSelected ? 1002 : (isHighlighted ? 99 : 1)
                                                     }}
                                                 >
                                                     {locationAssets.some(a => a.id === aisleOldestAssetId) && (
@@ -6264,6 +6305,27 @@ export default function WarehousePage() {
                     animation: blink-yellow-border 1.5s infinite !important;
                     border: 3px solid #facc15 !important;
                 }
+                .wh-drag-source {
+                    opacity: 0.32 !important;
+                    transform: scale(0.85) !important;
+                    border: 2px dashed #0d9488 !important;
+                }
+                .wh-drag-target-empty {
+                    transform: scale(1.38) !important;
+                    background: rgba(13, 148, 136, 0.28) !important;
+                    border: 2px dashed #0d9488 !important;
+                    box-shadow: 0 0 0 4px rgba(13, 148, 136, 0.22) !important;
+                    opacity: 1 !important;
+                    z-index: 120 !important;
+                }
+                .wh-drag-target-occupied {
+                    transform: scale(1.38) !important;
+                    background: rgba(217, 119, 6, 0.35) !important;
+                    border: 2px dashed #d97706 !important;
+                    box-shadow: 0 0 0 4px rgba(217, 119, 6, 0.25) !important;
+                    opacity: 1 !important;
+                    z-index: 120 !important;
+                }
             `}</style>
             {/* Header / Search Top Bar */}
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '2rem', flexWrap: 'wrap', gap: '1rem' }}>
@@ -6340,8 +6402,8 @@ export default function WarehousePage() {
                                 setAuditLocation(null);
                                 setSelectedLocation(null);
                             } else {
-                                setDragSourceSlot(null);
-                                setDragOverSlotId(null);
+                                dragSourceRef.current = null;
+                                clearDragHighlights();
                             }
                         }}
                         style={{
@@ -6361,8 +6423,8 @@ export default function WarehousePage() {
                             setIsAuditMode(!isAuditMode);
                             setIsMappingMode(false);
                             setIsDragMoveMode(false);
-                            setDragSourceSlot(null);
-                            setDragOverSlotId(null);
+                            dragSourceRef.current = null;
+                            clearDragHighlights();
                             setAuditLocation(null);
                         }}
                         style={{ borderColor: isAuditMode ? 'transparent' : '#8b5cf6', color: isAuditMode ? 'white' : '#8b5cf6' }}
@@ -6374,8 +6436,8 @@ export default function WarehousePage() {
                         icon={ScanLine}
                         onClick={() => {
                             setIsDragMoveMode(false);
-                            setDragSourceSlot(null);
-                            setDragOverSlotId(null);
+                            dragSourceRef.current = null;
+                            clearDragHighlights();
                             toggleScanMode();
                         }}
                     >
@@ -6409,15 +6471,14 @@ export default function WarehousePage() {
                         <Move size={16} />
                         <span>
                             <strong>Modo Mover activo:</strong> arrastrá cualquier círculo ocupado hacia otra posición (incluso entre distintas repisas). Soltá en un círculo libre para mover o sobre uno ocupado para <strong>intercambiar</strong>.
-                            {isMovingDrag ? ' Guardando movimiento...' : ''}
                         </span>
                     </div>
                     <button
                         type="button"
                         onClick={() => {
                             setIsDragMoveMode(false);
-                            setDragSourceSlot(null);
-                            setDragOverSlotId(null);
+                            dragSourceRef.current = null;
+                            clearDragHighlights();
                         }}
                         style={{
                             background: '#0d9488',
