@@ -173,6 +173,8 @@ export default function TicketDetailPage() {
                                 isLoaded={isLoaded}
                                 unifiedTasks={unifiedTasks}
                                 handleUnlinkCase={handleUnlinkCase}
+                                currentUser={currentUser}
+                                updateTicket={updateTicket}
                             />
 
                             <AssociatedCasesCard 

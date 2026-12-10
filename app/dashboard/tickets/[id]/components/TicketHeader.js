@@ -25,7 +25,8 @@ export default function TicketHeader({
     isLoaded,
     unifiedTasks,
     handleUnlinkCase,
-    currentUser
+    currentUser,
+    updateTicket
 }) {
     const [isSaving, setIsSaving] = React.useState(false);
 
@@ -166,6 +167,7 @@ export default function TicketHeader({
                 unifiedTasks={unifiedTasks}
                 handleUnlinkCase={handleUnlinkCase}
                 currentUser={currentUser}
+                updateTicket={updateTicket}
             />
         </Card>
     );

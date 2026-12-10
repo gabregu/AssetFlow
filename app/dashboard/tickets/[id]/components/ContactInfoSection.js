@@ -1,9 +1,10 @@
 'use client';
 
-import React from 'react';
-import { Mail, Phone, MapPin, Hash, Calendar, CheckCircle2, CheckCircle, Loader2 } from 'lucide-react';
+import React, { useState } from 'react';
+import { Mail, Phone, MapPin, Hash, Calendar, CheckCircle2, CheckCircle, Loader2, MessageSquare } from 'lucide-react';
 import { Badge } from '@/app/components/ui/Badge';
 import { CopyButton } from '@/app/components/ui/CopyButton';
+import CoordinationMessageModal from './CoordinationMessageModal';
 
 const Slack = ({ size = 24 }) => (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
@@ -23,9 +24,11 @@ export default function ContactInfoSection({
     isLoaded,
     unifiedTasks,
     handleUnlinkCase,
-    currentUser
+    currentUser,
+    updateTicket
 }) {
     const isEditing = editMode || editContact;
+    const [isCoordModalOpen, setIsCoordModalOpen] = useState(false);
 
     return (
         <div className="grid-mobile-single" style={{ marginTop: '1.25rem', paddingTop: '1rem', borderTop: '1px solid var(--border)', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem 1.5rem' }}>
@@ -363,8 +366,31 @@ export default function ContactInfoSection({
                     >
                         <MapPin size={12} /> Mapa
                     </button>
+                    {currentUser?.role !== 'user' && (
+                        <button
+                            type="button"
+                            onClick={() => setIsCoordModalOpen(true)}
+                            style={{
+                                display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '4px 10px', borderRadius: '6px',
+                                background: '#0284c7', color: 'white', fontSize: '0.7rem', fontWeight: 700, border: 'none', cursor: 'pointer'
+                            }}
+                            title="Generar mensaje personalizado de coordinación para Slack o WhatsApp"
+                        >
+                            <MessageSquare size={12} /> Mensaje Coordinación
+                        </button>
+                    )}
                 </div>
             )}
+
+            <CoordinationMessageModal
+                isOpen={isCoordModalOpen}
+                onClose={() => setIsCoordModalOpen(false)}
+                ticket={ticket}
+                editedData={editedData}
+                unifiedTasks={unifiedTasks}
+                currentUser={currentUser}
+                updateTicket={updateTicket}
+            />
         </div>
     );
 }
