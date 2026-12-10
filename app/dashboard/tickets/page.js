@@ -1580,7 +1580,7 @@ export default function TicketsPage() {
                                             {String(ticket.requester || '?').charAt(0)}
                                         </div>
                                         <span>{ticket.requester || 'Sin Solicitante'}</span>
-                                        {notesInfo.hasNotes ? (
+                                        {notesInfo.hasNotes && (
                                             <Link
                                                 href={`/dashboard/tickets/${ticket.id}?scrollTo=chat`}
                                                 title={notesInfo.tooltip}
@@ -1592,18 +1592,10 @@ export default function TicketsPage() {
                                                     fontSize: '0.68rem', fontWeight: 700, textDecoration: 'none'
                                                 }}
                                             >
-                                                <Eye size={12} /> {notesInfo.count > 1 ? notesInfo.count : 'Visto'}
+                                                <Eye size={12} />
+                                                {notesInfo.count > 1 && <span>{notesInfo.count}</span>}
                                             </Link>
-                                        ) : isTicketActive(ticket) ? (
-                                            <span style={{
-                                                fontSize: '0.66rem', fontWeight: 700,
-                                                padding: '2px 6px', borderRadius: '999px',
-                                                background: 'rgba(245, 158, 11, 0.1)', color: '#b45309',
-                                                border: '1px solid rgba(245, 158, 11, 0.25)'
-                                            }}>
-                                                Sin contactar
-                                            </span>
-                                        ) : null}
+                                        )}
                                     </div>
                                     <div style={{ marginTop: '0.5rem', display: 'flex', justifyContent: 'flex-end' }}>
                                         <Link href={`/dashboard/tickets/${ticket.id}`}>
@@ -1709,7 +1701,7 @@ export default function TicketsPage() {
                                                     {String(ticket.requester || '?').charAt(0)}
                                                 </div>
                                                 <span style={{ fontWeight: 500 }}>{ticket.requester || 'Sin Solicitante'}</span>
-                                                {notesInfo.hasNotes ? (
+                                                {notesInfo.hasNotes && (
                                                     <Link
                                                         href={`/dashboard/tickets/${ticket.id}?scrollTo=chat`}
                                                         title={notesInfo.tooltip}
@@ -1731,24 +1723,7 @@ export default function TicketsPage() {
                                                         <Eye size={13} />
                                                         {notesInfo.count > 1 && <span>{notesInfo.count}</span>}
                                                     </Link>
-                                                ) : isTicketActive(ticket) ? (
-                                                    <span
-                                                        title="Aún no tiene notas ni contacto registrado"
-                                                        style={{
-                                                            fontSize: '0.66rem',
-                                                            fontWeight: 700,
-                                                            padding: '2px 6px',
-                                                            borderRadius: '999px',
-                                                            background: 'rgba(245, 158, 11, 0.1)',
-                                                            color: '#b45309',
-                                                            border: '1px solid rgba(245, 158, 11, 0.25)',
-                                                            whiteSpace: 'nowrap',
-                                                            flexShrink: 0
-                                                        }}
-                                                    >
-                                                        Sin contactar
-                                                    </span>
-                                                ) : null}
+                                                )}
                                             </div>
                                         </td>
                                         <td style={{ padding: '1rem', maxWidth: '250px' }}>
