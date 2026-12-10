@@ -15,11 +15,13 @@ import {
     ChevronLeft,
     Clock,
     Calendar,
-    Settings
+    Settings,
+    MessageSquare
 } from 'lucide-react';
 import Link from 'next/link';
 import InstructionsCard from './InstructionsCard';
 import DriverCaseModal from './DriverCaseModal';
+import CoordinationMessageModal from './CoordinationMessageModal';
 import { getStatusVariant } from '../../constants';
 
 export default function DriverDetailView({ 
@@ -36,6 +38,7 @@ export default function DriverDetailView({
     const { assets } = useStore();
     // Estado LOCAL para el modal del conductor — no toca el CaseConfigModal de admin
     const [selectedTaskIndex, setSelectedTaskIndex] = useState(null);
+    const [isCoordModalOpen, setIsCoordModalOpen] = useState(false);
     const selectedTask = selectedTaskIndex !== null ? (unifiedTasks || [])[selectedTaskIndex] : null;
 
     // Extraer datos del contacto de forma segura (asegurando primitivos para evitar fallos de React)
@@ -126,7 +129,33 @@ export default function DriverDetailView({
                         WhatsApp
                     </Button>
                 </div>
+                <Button
+                    variant="primary"
+                    icon={MessageSquare}
+                    onClick={() => setIsCoordModalOpen(true)}
+                    style={{
+                        width: '100%',
+                        marginTop: '0.75rem',
+                        padding: '0.85rem 1rem',
+                        borderRadius: '10px',
+                        background: '#0284c7',
+                        borderColor: '#0284c7',
+                        fontWeight: 700
+                    }}
+                >
+                    Mensaje de Coordinación
+                </Button>
             </Card>
+
+            <CoordinationMessageModal
+                isOpen={isCoordModalOpen}
+                onClose={() => setIsCoordModalOpen(false)}
+                ticket={ticket}
+                editedData={editedData || ticket}
+                unifiedTasks={unifiedTasks}
+                currentUser={currentUser}
+                updateTicket={updateTicket}
+            />
 
             {/* LOCATION CARD */}
             <Card style={{ padding: '1.25rem' }}>

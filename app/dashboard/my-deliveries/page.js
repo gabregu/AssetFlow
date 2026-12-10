@@ -31,6 +31,7 @@ import { useStore } from '../../../lib/store';
 import { generateTicketPDF } from '../../../lib/pdf-generator';
 import { uploadDevicePhoto } from '../../../lib/upload';
 import { supabase } from '../../../lib/supabase';
+import CoordinationMessageModal from '../tickets/[id]/components/CoordinationMessageModal';
 
 // Helper to format WhatsApp links
 const getWhatsAppLink = (phone) => {
@@ -66,6 +67,37 @@ export default function MyDeliveriesPage() {
 
     // Google Maps for route optimization - check if already loaded (loaded by other pages)
     const [isMapsLoaded, setIsMapsLoaded] = useState(false);
+    const [coordDelivery, setCoordDelivery] = useState(null);
+    const coordModalProps = useMemo(() => {
+        if (!coordDelivery) {
+            return { ticket: {}, editedData: {}, unifiedTasks: [] };
+        }
+        const liveTicket = tickets.find(t => String(t.id) === String(coordDelivery.id)) || coordDelivery;
+        const editedData = {
+            ...coordDelivery,
+            requester: coordDelivery.requester,
+            subject: coordDelivery.displaySubject || coordDelivery.subject,
+            salesforceCase:
+                coordDelivery.caseNumber && coordDelivery.caseNumber !== 'Caso Principal'
+                    ? coordDelivery.caseNumber
+                    : coordDelivery.salesforceCase,
+            logistics: {
+                ...(coordDelivery.logistics || {}),
+                phone:
+                    coordDelivery.displayPhone && coordDelivery.displayPhone !== 'Sin teléfono'
+                        ? coordDelivery.displayPhone
+                        : (coordDelivery.logistics?.phone || ''),
+                address: coordDelivery.displayAddress || coordDelivery.logistics?.address || '',
+                floorDept: coordDelivery.displayFloorDept || coordDelivery.logistics?.floorDept || '',
+                date: coordDelivery.displayDate || coordDelivery.logistics?.date || '',
+                timeSlot: coordDelivery.timeSlot || coordDelivery.logistics?.timeSlot || ''
+            }
+        };
+        const unifiedTasks = coordDelivery.taskId
+            ? (logisticsTasks || []).filter(tk => String(tk.id) === String(coordDelivery.taskId))
+            : (logisticsTasks || []).filter(tk => String(tk.ticket_id || tk.ticketId) === String(coordDelivery.id));
+        return { ticket: liveTicket, editedData, unifiedTasks };
+    }, [coordDelivery, tickets, logisticsTasks]);
     useEffect(() => {
         if (typeof window !== 'undefined' && window.google && window.google.maps) {
             setIsMapsLoaded(true);
@@ -1425,6 +1457,31 @@ export default function MyDeliveriesPage() {
                                                                     </a>
                                                                 </div>
                                                             )}
+                                                            <div style={{ marginTop: '0.35rem' }}>
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={(e) => {
+                                                                        e.stopPropagation();
+                                                                        setCoordDelivery(delivery);
+                                                                    }}
+                                                                    style={{
+                                                                        display: 'inline-flex',
+                                                                        alignItems: 'center',
+                                                                        gap: '0.4rem',
+                                                                        padding: '5px 10px',
+                                                                        borderRadius: '8px',
+                                                                        border: 'none',
+                                                                        background: '#0284c7',
+                                                                        color: '#ffffff',
+                                                                        fontSize: '0.75rem',
+                                                                        fontWeight: 700,
+                                                                        cursor: 'pointer'
+                                                                    }}
+                                                                    title="Generar mensaje de coordinación para WhatsApp o Slack"
+                                                                >
+                                                                    <MessageSquare size={13} /> Mensaje de Coordinación
+                                                                </button>
+                                                            </div>
                                                         </div>
 
                                                         {/* Listado de Items en la Tarjeta */}
@@ -2399,6 +2456,16 @@ export default function MyDeliveriesPage() {
                     </div>
                 </div>
             </Modal>
+
+            <CoordinationMessageModal
+                isOpen={Boolean(coordDelivery)}
+                onClose={() => setCoordDelivery(null)}
+                ticket={coordModalProps.ticket}
+                editedData={coordModalProps.editedData}
+                unifiedTasks={coordModalProps.unifiedTasks}
+                currentUser={currentUser}
+                updateTicket={updateTicket}
+            />
 
             <style jsx>{`
                 .hover-underline:hover span {

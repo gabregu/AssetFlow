@@ -320,20 +320,25 @@ export default function CoordinationMessageModal({
         await copyToClipboard(messageText);
         setFeedback('✓ Mensaje copiado — pegalo con Ctrl + V en tu app de Slack');
         setTimeout(() => setFeedback(''), 4500);
-        await recordContactInHistory('Slack');
         window.open(`https://slack.com/app_redirect?channel=${encodeURIComponent(caseContext.email)}`, '_blank');
+        recordContactInHistory('Slack');
     };
 
-    const handleSendWhatsApp = async () => {
-        const cleanPhone = caseContext.phone.replace(/\D/g, '');
+    const handleSendWhatsApp = () => {
+        let cleanPhone = caseContext.phone.replace(/\D/g, '');
         if (!cleanPhone) {
             alert('No hay un número de teléfono registrado para abrir WhatsApp.');
             return;
         }
+        if (cleanPhone.startsWith('54') && !cleanPhone.startsWith('549') && cleanPhone.length === 12) {
+            cleanPhone = '549' + cleanPhone.slice(2);
+        } else if (cleanPhone.length === 10 && (cleanPhone.startsWith('11') || cleanPhone.startsWith('15') || cleanPhone.startsWith('2') || cleanPhone.startsWith('3'))) {
+            cleanPhone = '549' + cleanPhone;
+        }
         setFeedback('✓ Abriendo WhatsApp con el mensaje listo...');
         setTimeout(() => setFeedback(''), 3000);
-        await recordContactInHistory('WhatsApp');
         window.open(`https://wa.me/${cleanPhone}?text=${encodeURIComponent(messageText)}`, '_blank');
+        recordContactInHistory('WhatsApp');
     };
 
     return (
