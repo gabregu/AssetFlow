@@ -29,6 +29,73 @@ const getTypeStyles = (type) => {
     }
 };
 
+// Detecta si el servicio ya tiene notas humanas, instrucciones o contacto registrado (ignorando notas automáticas de CSV/sistema)
+const AUTO_NOTE_REGEX = /^(===\s*(AUTOMATIZACI[OÓ]N|DESVINCULADO|CASO DESVINCULADO|FUSI[OÓ]N)|⚠️\s*ATENCI[OÓ]N:|Estado:\s*El ticket principal|Desbloqueo autom[aá]tico:|Asignaci[oó]n:|Coordinaci[oó]n:|Equipos:|Recepci[oó]n:|Estado:\s*Caso \[)/i;
+
+const getTicketContactNotesInfo = (ticket) => {
+    const entries = [];
+
+    if (Array.isArray(ticket?.chatLog)) {
+        ticket.chatLog.forEach(msg => {
+            const text = String(msg?.text || msg?.content || msg?.message || (typeof msg === 'string' ? msg : '')).trim();
+            if (!text) return;
+            entries.push({
+                text,
+                author: msg?.user || msg?.author || msg?.sender || '',
+                date: msg?.timestamp || msg?.date || ''
+            });
+        });
+    }
+
+    const instr = String(ticket?.instructions || '').trim();
+    if (instr) {
+        entries.push({
+            text: instr,
+            author: ticket?.instructionsUpdatedBy || '',
+            date: ''
+        });
+    }
+
+    if (Array.isArray(ticket?.internalNotes)) {
+        ticket.internalNotes.forEach(n => {
+            const rawText = typeof n === 'string' ? n : String(n?.content || n?.text || '');
+            const text = rawText.trim();
+            if (!text) return;
+            const author = typeof n === 'object' ? String(n?.user || n?.author || '') : '';
+            if (/sistema\s*\(autom[aá]tico\)/i.test(author)) return;
+            if (AUTO_NOTE_REGEX.test(text)) return;
+            entries.push({
+                text,
+                author,
+                date: typeof n === 'object' ? (n?.date || n?.timestamp || '') : ''
+            });
+        });
+    }
+
+    if (entries.length === 0) {
+        return { hasNotes: false, count: 0, lastNote: null, tooltip: '' };
+    }
+
+    const sorted = [...entries].sort((a, b) => {
+        const ta = a.date ? new Date(a.date).getTime() : 0;
+        const tb = b.date ? new Date(b.date).getTime() : 0;
+        return (isNaN(tb) ? 0 : tb) - (isNaN(ta) ? 0 : ta);
+    });
+    const last = sorted[0];
+    let dateFormatted = '';
+    if (last.date) {
+        const d = new Date(last.date);
+        if (!isNaN(d.getTime())) {
+            dateFormatted = d.toLocaleString('es-AR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });
+        }
+    }
+    const header = [dateFormatted, last.author].filter(Boolean).join(' · ');
+    const preview = last.text.length > 180 ? `${last.text.slice(0, 180)}…` : last.text;
+    const tooltip = `${entries.length > 1 ? `${entries.length} notas/contactos — Última` : 'Nota / Contacto'}${header ? ` (${header})` : ''}:\n${preview}`;
+
+    return { hasNotes: true, count: entries.length, lastNote: last, tooltip };
+};
+
 // Helpers del Motor Logístico para Importación SFDC con Reglas
 const extractEmployeeName = (subject, requestedFor) => {
     if (!subject) return requestedFor || 'Desconocido';
@@ -119,6 +186,7 @@ export default function TicketsPage() {
     const [selectedTickets, setSelectedTickets] = useState([]);
     const [showServicesMap, setShowServicesMap] = useState(false);
     const [mapFilteredTicketIds, setMapFilteredTicketIds] = useState(null);
+    const [contactFilter, setContactFilter] = useState('ALL'); // 'ALL' | 'UNCONTACTED' | 'WITH_NOTES'
     
     // Manual Creation State
     const [isModalOpen, setIsModalOpen] = useState(false);
@@ -995,11 +1063,40 @@ export default function TicketsPage() {
         return result;
     }, [tickets, filter, sortConfig, columnFilters, countryFilter, filterType]);
 
-    const tableDisplayedTickets = React.useMemo(() => {
+    // Mapa rápido ticket.id -> info de notas/contacto humano
+    const ticketNotesMap = React.useMemo(() => {
+        const map = new Map();
+        (sortedAndFilteredTickets || []).forEach(t => {
+            map.set(t.id, getTicketContactNotesInfo(t));
+        });
+        return map;
+    }, [sortedAndFilteredTickets]);
+
+    const baseDisplayedTickets = React.useMemo(() => {
         if (!mapFilteredTicketIds) return sortedAndFilteredTickets;
         const allowed = new Set(mapFilteredTicketIds);
         return sortedAndFilteredTickets.filter(t => allowed.has(t.id));
     }, [sortedAndFilteredTickets, mapFilteredTicketIds]);
+
+    const contactFilterCounts = React.useMemo(() => {
+        let withNotes = 0;
+        let uncontacted = 0;
+        baseDisplayedTickets.forEach(t => {
+            if (ticketNotesMap.get(t.id)?.hasNotes) withNotes += 1;
+            else uncontacted += 1;
+        });
+        return { all: baseDisplayedTickets.length, withNotes, uncontacted };
+    }, [baseDisplayedTickets, ticketNotesMap]);
+
+    const tableDisplayedTickets = React.useMemo(() => {
+        if (contactFilter === 'WITH_NOTES') {
+            return baseDisplayedTickets.filter(t => ticketNotesMap.get(t.id)?.hasNotes);
+        }
+        if (contactFilter === 'UNCONTACTED') {
+            return baseDisplayedTickets.filter(t => !ticketNotesMap.get(t.id)?.hasNotes);
+        }
+        return baseDisplayedTickets;
+    }, [baseDisplayedTickets, contactFilter, ticketNotesMap]);
 
     const statsByType = React.useMemo(() => {
         // Filter by country first to match the view logic roughly (ignoring status for now or keeping it consistent?)
@@ -1356,7 +1453,7 @@ export default function TicketsPage() {
                             </Button>
                         </div>
                     ) : (
-                        <div style={{ position: 'relative', flex: 1, minWidth: '300px' }}>
+                        <div style={{ position: 'relative', flex: 1, minWidth: '240px' }}>
                             <Search size={18} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-secondary)' }} />
                             <input
                                 type="text"
@@ -1375,11 +1472,72 @@ export default function TicketsPage() {
                             />
                         </div>
                     )}
-                    {(columnFilters.status !== 'All' || columnFilters.requester !== '' || filter !== '' || mapFilteredTicketIds) && !selectedTickets.length && (
+                    {!selectedTickets.length && (
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+                            <button
+                                type="button"
+                                onClick={() => setContactFilter('ALL')}
+                                style={{
+                                    padding: '0.42rem 0.75rem',
+                                    borderRadius: '999px',
+                                    fontSize: '0.76rem',
+                                    fontWeight: 700,
+                                    cursor: 'pointer',
+                                    border: `1px solid ${contactFilter === 'ALL' ? 'var(--primary-color)' : 'var(--border)'}`,
+                                    background: contactFilter === 'ALL' ? 'rgba(37, 99, 235, 0.1)' : 'var(--background)',
+                                    color: contactFilter === 'ALL' ? 'var(--primary-color)' : 'var(--text-secondary)',
+                                    whiteSpace: 'nowrap'
+                                }}
+                            >
+                                Todos ({contactFilterCounts.all})
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setContactFilter(contactFilter === 'UNCONTACTED' ? 'ALL' : 'UNCONTACTED')}
+                                title="Mostrar únicamente los casos que aún no tienen notas ni contacto registrado"
+                                style={{
+                                    padding: '0.42rem 0.75rem',
+                                    borderRadius: '999px',
+                                    fontSize: '0.76rem',
+                                    fontWeight: 700,
+                                    cursor: 'pointer',
+                                    border: `1px solid ${contactFilter === 'UNCONTACTED' ? '#d97706' : 'rgba(217, 119, 6, 0.35)'}`,
+                                    background: contactFilter === 'UNCONTACTED' ? '#f59e0b' : 'rgba(245, 158, 11, 0.08)',
+                                    color: contactFilter === 'UNCONTACTED' ? '#ffffff' : '#b45309',
+                                    whiteSpace: 'nowrap'
+                                }}
+                            >
+                                Sin contactar ({contactFilterCounts.uncontacted})
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setContactFilter(contactFilter === 'WITH_NOTES' ? 'ALL' : 'WITH_NOTES')}
+                                title="Mostrar los casos que ya tienen notas o contacto registrado"
+                                style={{
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '4px',
+                                    padding: '0.42rem 0.75rem',
+                                    borderRadius: '999px',
+                                    fontSize: '0.76rem',
+                                    fontWeight: 700,
+                                    cursor: 'pointer',
+                                    border: `1px solid ${contactFilter === 'WITH_NOTES' ? '#0284c7' : 'rgba(2, 132, 199, 0.35)'}`,
+                                    background: contactFilter === 'WITH_NOTES' ? '#0284c7' : 'rgba(2, 132, 199, 0.08)',
+                                    color: contactFilter === 'WITH_NOTES' ? '#ffffff' : '#0369a1',
+                                    whiteSpace: 'nowrap'
+                                }}
+                            >
+                                <Eye size={13} /> Con notas ({contactFilterCounts.withNotes})
+                            </button>
+                        </div>
+                    )}
+                    {(columnFilters.status !== 'All' || columnFilters.requester !== '' || filter !== '' || mapFilteredTicketIds || contactFilter !== 'ALL') && !selectedTickets.length && (
                         <Button variant="ghost" size="sm" onClick={() => {
                             setColumnFilters({ status: 'All', requester: '' });
                             setFilter('');
                             setMapFilteredTicketIds(null);
+                            setContactFilter('ALL');
                         }}>Limpiar Filtros</Button>
                     )}
                 </div>
@@ -1393,6 +1551,7 @@ export default function TicketsPage() {
                             const rawSubject = ticket.subject || 'Sin Asunto';
                                 const cleanedSubject = rawSubject.replace(/\[SFDC-[\w\d]+\]\s*/gi, '').replace(/\s*\(\+.*\scasos agrupados\)/i, '').trim();
                                 const subjectText = `${subjectPrefix}${cleanedSubject}`;
+                            const notesInfo = ticketNotesMap.get(ticket.id) || { hasNotes: false, count: 0, tooltip: '' };
                             return (
                                 <Card key={`mobile-${ticket.id}-${index}`} style={{ padding: '1rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
                                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
@@ -1404,11 +1563,35 @@ export default function TicketsPage() {
                                     <div style={{ fontWeight: 600, fontSize: '1rem', color: isGrouped ? 'var(--primary-color)' : 'var(--text-main)' }}>
                                         {subjectText}
                                     </div>
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.85rem', color: 'var(--text-secondary)', flexWrap: 'wrap' }}>
                                         <div style={{ width: '20px', height: '20px', borderRadius: '50%', background: '#e2e8f0', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.6rem', fontWeight: 700, color: 'var(--text-main)' }}>
                                             {String(ticket.requester || '?').charAt(0)}
                                         </div>
                                         <span>{ticket.requester || 'Sin Solicitante'}</span>
+                                        {notesInfo.hasNotes ? (
+                                            <Link
+                                                href={`/dashboard/tickets/${ticket.id}?scrollTo=chat`}
+                                                title={notesInfo.tooltip}
+                                                style={{
+                                                    display: 'inline-flex', alignItems: 'center', gap: '3px',
+                                                    padding: '2px 7px', borderRadius: '999px',
+                                                    background: 'rgba(2, 132, 199, 0.12)', color: '#0369a1',
+                                                    border: '1px solid rgba(2, 132, 199, 0.3)',
+                                                    fontSize: '0.68rem', fontWeight: 700, textDecoration: 'none'
+                                                }}
+                                            >
+                                                <Eye size={12} /> {notesInfo.count > 1 ? notesInfo.count : 'Visto'}
+                                            </Link>
+                                        ) : isTicketActive(ticket) ? (
+                                            <span style={{
+                                                fontSize: '0.66rem', fontWeight: 700,
+                                                padding: '2px 6px', borderRadius: '999px',
+                                                background: 'rgba(245, 158, 11, 0.1)', color: '#b45309',
+                                                border: '1px solid rgba(245, 158, 11, 0.25)'
+                                            }}>
+                                                Sin contactar
+                                            </span>
+                                        ) : null}
                                     </div>
                                     <div style={{ marginTop: '0.5rem', display: 'flex', justifyContent: 'flex-end' }}>
                                         <Link href={`/dashboard/tickets/${ticket.id}`}>
@@ -1465,6 +1648,7 @@ export default function TicketsPage() {
 
                                 // Detectar si este ticket es un duplicado potencial
                                 const isDuplicate = duplicateTicketIds.has(ticket.id);
+                                const notesInfo = ticketNotesMap.get(ticket.id) || { hasNotes: false, count: 0, tooltip: '' };
 
                                 return (
                                     <tr
@@ -1508,11 +1692,51 @@ export default function TicketsPage() {
                                             </div>
                                         </td>
                                         <td className="hover-container" style={{ padding: '1rem' }}>
-                                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                                                <div style={{ width: '24px', height: '24px', borderRadius: '50%', background: '#e2e8f0', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.7rem', fontWeight: 700 }}>
+                                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                                                <div style={{ width: '24px', height: '24px', borderRadius: '50%', background: '#e2e8f0', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.7rem', fontWeight: 700, flexShrink: 0 }}>
                                                     {String(ticket.requester || '?').charAt(0)}
                                                 </div>
                                                 <span style={{ fontWeight: 500 }}>{ticket.requester || 'Sin Solicitante'}</span>
+                                                {notesInfo.hasNotes ? (
+                                                    <Link
+                                                        href={`/dashboard/tickets/${ticket.id}?scrollTo=chat`}
+                                                        title={notesInfo.tooltip}
+                                                        style={{
+                                                            display: 'inline-flex',
+                                                            alignItems: 'center',
+                                                            gap: '3px',
+                                                            padding: '2px 7px',
+                                                            borderRadius: '999px',
+                                                            background: 'rgba(2, 132, 199, 0.12)',
+                                                            color: '#0369a1',
+                                                            border: '1px solid rgba(2, 132, 199, 0.3)',
+                                                            fontSize: '0.7rem',
+                                                            fontWeight: 700,
+                                                            textDecoration: 'none',
+                                                            flexShrink: 0
+                                                        }}
+                                                    >
+                                                        <Eye size={13} />
+                                                        {notesInfo.count > 1 && <span>{notesInfo.count}</span>}
+                                                    </Link>
+                                                ) : isTicketActive(ticket) ? (
+                                                    <span
+                                                        title="Aún no tiene notas ni contacto registrado"
+                                                        style={{
+                                                            fontSize: '0.66rem',
+                                                            fontWeight: 700,
+                                                            padding: '2px 6px',
+                                                            borderRadius: '999px',
+                                                            background: 'rgba(245, 158, 11, 0.1)',
+                                                            color: '#b45309',
+                                                            border: '1px solid rgba(245, 158, 11, 0.25)',
+                                                            whiteSpace: 'nowrap',
+                                                            flexShrink: 0
+                                                        }}
+                                                    >
+                                                        Sin contactar
+                                                    </span>
+                                                ) : null}
                                             </div>
                                         </td>
                                         <td style={{ padding: '1rem', maxWidth: '250px' }}>
