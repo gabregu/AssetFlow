@@ -16,7 +16,8 @@ import {
     Clock,
     Calendar,
     Settings,
-    MessageSquare
+    MessageSquare,
+    Truck
 } from 'lucide-react';
 import Link from 'next/link';
 import InstructionsCard from './InstructionsCard';
@@ -51,10 +52,77 @@ export default function DriverDetailView({
     const floorDept = typeof ticket?.logistics?.floorDept === 'string' || typeof ticket?.logistics?.floorDept === 'number' ? String(ticket.logistics.floorDept) : '';
     const status = typeof ticket?.logistics?.status === 'string' ? ticket.logistics.status : 'Pendiente';
 
+    const formatWaPhone = (phone) => {
+        let clean = String(phone || '').replace(/\D/g, '');
+        if (!clean) return '';
+        if (clean.startsWith('54') && !clean.startsWith('549') && clean.length === 12) {
+            clean = '549' + clean.slice(2);
+        } else if (clean.length === 10 && (clean.startsWith('11') || clean.startsWith('15') || clean.startsWith('2') || clean.startsWith('3'))) {
+            clean = '549' + clean;
+        }
+        return clean;
+    };
+
     const handleWhatsApp = () => {
-        if (!contactPhone) return;
-        const cleanPhone = String(contactPhone).replace(/\D/g, '');
+        const cleanPhone = formatWaPhone(contactPhone);
+        if (!cleanPhone) return;
         window.open(`https://wa.me/${cleanPhone}`, '_blank');
+    };
+
+    const handleOnMyWayWhatsApp = () => {
+        const cleanPhone = formatWaPhone(contactPhone);
+        if (!cleanPhone) return;
+
+        const driverName = String(currentUser?.name || '').trim();
+        const firstName = contactName && contactName.toLowerCase() !== 'destinatario'
+            ? contactName.trim().split(/\s+/)[0]
+            : '';
+
+        let hasDelivery = false;
+        let hasCollection = false;
+        (unifiedTasks || []).forEach(t => {
+            if (!t || t.status === 'Cancelado' || t.status === 'No requiere accion') return;
+            const ct = String(t.caseType || t.case_type || '').toLowerCase();
+            const subj = String(t.subject || '').toLowerCase();
+            if (ct === 'recoleccion' || /collection|recupero|recovery|recolecci|retiro|baja|offboarding/.test(subj)) {
+                hasCollection = true;
+            } else {
+                hasDelivery = true;
+            }
+        });
+        if (!hasDelivery && !hasCollection) {
+            const subj = String(ticket?.subject || '').toLowerCase();
+            if (/collection|recupero|recovery|recolecci|retiro|baja|offboarding/.test(subj)) hasCollection = true;
+            else hasDelivery = true;
+        }
+        const actionPhrase = hasDelivery && hasCollection
+            ? 'te estoy llevando y voy a recolectar'
+            : hasCollection
+                ? 'voy a recolectar'
+                : 'te estoy llevando';
+
+        const firstTaskCase = (unifiedTasks || []).find(t => {
+            const n = String(t?.caseNumber || t?.case_number || '').trim();
+            return n && n !== 'Caso Principal';
+        });
+        const rawCaseNum = String(
+            ticket?.salesforceCase ||
+            firstTaskCase?.caseNumber ||
+            firstTaskCase?.case_number ||
+            ticket?.id ||
+            ''
+        ).trim().replace(/^#/, '');
+        const cleanDesc = String(ticket?.subject || '').trim();
+        const caseParts = [];
+        if (rawCaseNum) caseParts.push(`#${rawCaseNum}`);
+        if (cleanDesc) caseParts.push(`(${cleanDesc})`);
+        const caseInfo = caseParts.length > 0 ? caseParts.join(' ') : 'tu solicitud';
+
+        const greeting = firstName ? `Hola ${firstName}! 👋` : 'Hola! 👋';
+        const intro = driverName ? `Soy ${driverName}, el conductor.` : 'Soy el conductor.';
+        const msg = `${greeting} ${intro} Te aviso que ${actionPhrase} lo relacionado al caso: ${caseInfo}. Sos la próxima parada en mi ruta, ¡voy en camino!\n\nSaludos!`;
+
+        window.open(`https://wa.me/${cleanPhone}?text=${encodeURIComponent(msg)}`, '_blank');
     };
 
     const handleCall = () => {
@@ -129,6 +197,24 @@ export default function DriverDetailView({
                         WhatsApp
                     </Button>
                 </div>
+                <Button
+                    variant="success"
+                    icon={Truck}
+                    onClick={handleOnMyWayWhatsApp}
+                    disabled={!contactPhone}
+                    style={{
+                        width: '100%',
+                        marginTop: '0.75rem',
+                        padding: '0.85rem 1rem',
+                        borderRadius: '10px',
+                        background: '#16a34a',
+                        borderColor: '#16a34a',
+                        color: '#ffffff',
+                        fontWeight: 700
+                    }}
+                >
+                    Voy en camino (WhatsApp)
+                </Button>
                 <Button
                     variant="primary"
                     icon={MessageSquare}

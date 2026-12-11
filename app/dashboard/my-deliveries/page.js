@@ -34,7 +34,7 @@ import { supabase } from '../../../lib/supabase';
 import CoordinationMessageModal from '../tickets/[id]/components/CoordinationMessageModal';
 
 // Helper to format WhatsApp links
-const getWhatsAppLink = (phone) => {
+const getWhatsAppLink = (phone, text = '') => {
     let clean = (phone || '').replace(/\D/g, '');
     if (!clean) return '#';
     // Si es de Argentina y no tiene el 9 (longitud 12, ej: 5411...)
@@ -45,7 +45,7 @@ const getWhatsAppLink = (phone) => {
     else if (clean.length === 10 && (clean.startsWith('11') || clean.startsWith('15') || clean.startsWith('2') || clean.startsWith('3'))) {
         clean = '549' + clean;
     }
-    return `https://wa.me/${clean}`;
+    return text ? `https://wa.me/${clean}?text=${encodeURIComponent(text)}` : `https://wa.me/${clean}`;
 };
 
 export default function MyDeliveriesPage() {
@@ -1006,6 +1006,29 @@ export default function MyDeliveriesPage() {
         return { label: 'ENTREGA', color: '#10b981', icon: '📤' };
     };
 
+    // Mensaje rápido de WhatsApp: "Voy en camino" para que el destinatario se prepare
+    const buildOnMyWayMessage = (delivery) => {
+        const driverName = String(currentUser?.name || '').trim();
+        const rawRequester = String(delivery?.requester || '').trim();
+        const firstName = rawRequester && rawRequester.toLowerCase() !== 'destinatario'
+            ? rawRequester.split(/\s+/)[0]
+            : '';
+        const op = getOperationType(delivery);
+        const actionPhrase = op.label === 'RECUPERO' ? 'voy a recolectar' : 'te estoy llevando';
+        const rawCaseNum = delivery?.caseNumber && delivery.caseNumber !== 'Caso Principal'
+            ? String(delivery.caseNumber).trim()
+            : String(delivery?.displayId || delivery?.id || '').trim();
+        const cleanDesc = String(delivery?.displaySubject || delivery?.subject || '').trim();
+        const caseParts = [];
+        if (rawCaseNum) caseParts.push(`#${rawCaseNum.replace(/^#/, '')}`);
+        if (cleanDesc) caseParts.push(`(${cleanDesc})`);
+        const caseInfo = caseParts.length > 0 ? caseParts.join(' ') : 'tu solicitud';
+
+        const greeting = firstName ? `Hola ${firstName}! 👋` : 'Hola! 👋';
+        const intro = driverName ? `Soy ${driverName}, el conductor.` : 'Soy el conductor.';
+        return `${greeting} ${intro} Te aviso que ${actionPhrase} lo relacionado al caso: ${caseInfo}. Sos la próxima parada en mi ruta, ¡voy en camino!\n\nSaludos!`;
+    };
+
     // Ayudante para resumir contenido con detalle
     const getDevicesList = (delivery) => {
         const list = [];
@@ -1411,7 +1434,7 @@ export default function MyDeliveriesPage() {
                                                                 Turno: {delivery.timeSlot || 'AM'}
                                                             </div>
                                                             {delivery.displayPhone && delivery.displayPhone !== 'Sin teléfono' && (
-                                                                <div style={{ display: 'flex', alignItems: 'center' }}>
+                                                                <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', rowGap: '0.4rem' }}>
                                                                     <a 
                                                                         href={`tel:${delivery.displayPhone}`}
                                                                         style={{ 
@@ -1454,6 +1477,32 @@ export default function MyDeliveriesPage() {
                                                                         <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
                                                                             <path d="M12.004 2c-5.518 0-9.996 4.477-9.996 9.996 0 1.763.46 3.479 1.337 4.996L2 22l5.144-1.35c1.47.8 3.119 1.22 4.86 1.22 5.518 0 9.996-4.477 9.996-9.996 0-5.518-4.477-9.996-9.996-9.996zm6.398 14.288c-.252.712-1.252 1.3-1.724 1.393-.42.083-.967.149-2.766-.596-2.298-.952-3.778-3.29-3.892-3.443-.115-.152-.934-1.242-.934-2.37 0-1.127.591-1.681.802-1.905.21-.224.458-.28.61-.28h.439c.143 0 .334-.052.52.4.191.463.649 1.583.706 1.698.057.115.095.248.019.4-.076.152-.115.248-.229.382-.115.133-.242.297-.344.4-.115.115-.236.242-.102.473.134.23 1.05 1.737 2.25 2.808 1.157 1.031 2.133 1.35 2.438 1.503.305.152.48.133.659-.076.178-.21.763-.888.966-1.194.204-.305.407-.257.687-.152.28.105 1.776.837 2.082.99.306.153.51.229.585.353.076.124.076.721-.176 1.433z"/>
                                                                         </svg>
+                                                                    </a>
+                                                                    <a
+                                                                        href={getWhatsAppLink(delivery.displayPhone, buildOnMyWayMessage(delivery))}
+                                                                        target="_blank"
+                                                                        rel="noopener noreferrer"
+                                                                        onClick={(e) => e.stopPropagation()}
+                                                                        style={{
+                                                                            display: 'inline-flex',
+                                                                            alignItems: 'center',
+                                                                            gap: '0.35rem',
+                                                                            padding: '4px 10px',
+                                                                            borderRadius: '999px',
+                                                                            background: '#16a34a',
+                                                                            color: '#ffffff',
+                                                                            fontSize: '0.73rem',
+                                                                            fontWeight: 700,
+                                                                            textDecoration: 'none',
+                                                                            marginLeft: '0.5rem',
+                                                                            boxShadow: '0 2px 5px rgba(22, 163, 74, 0.25)',
+                                                                            whiteSpace: 'nowrap',
+                                                                            cursor: 'pointer'
+                                                                        }}
+                                                                        className="hover-scale"
+                                                                        title="Avisar por WhatsApp que vas en camino"
+                                                                    >
+                                                                        <Truck size={13} /> Voy en camino
                                                                     </a>
                                                                 </div>
                                                             )}
