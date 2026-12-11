@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { ArrowLeft, Save, Tag } from 'lucide-react';
+import { ArrowLeft, Save, Tag, Check } from 'lucide-react';
 import { Button } from '@/app/components/ui/Button';
 import { useRouter } from 'next/navigation';
 
@@ -16,10 +16,41 @@ export default function TicketActionButtons({
     isLoaded,
     unifiedTasks = [],
     assets: inventoryAssets = [],
-    sfdcCases = []
+    sfdcCases = [],
+    updateTicket,
+    currentUser
 }) {
     const router = useRouter();
     const [isSaving, setIsSaving] = React.useState(false);
+    const [localSycompSent, setLocalSycompSent] = React.useState(null);
+    React.useEffect(() => {
+        setLocalSycompSent(null);
+    }, [ticket?.id]);
+
+    const sycompSentAt = localSycompSent?.at || ticket?.deliveryDetails?.sycompEmailSentAt || null;
+    const sycompSentBy = localSycompSent?.by || ticket?.deliveryDetails?.sycompEmailSentBy || '';
+    const isSycompEmailSent = Boolean(sycompSentAt);
+
+    const sycompSentTooltip = React.useMemo(() => {
+        if (!sycompSentAt) return 'Generar y abrir correo para SYCOMP';
+        let formatted = '';
+        try {
+            const d = new Date(sycompSentAt);
+            if (!isNaN(d.getTime())) {
+                formatted = d.toLocaleString('es-AR', {
+                    day: '2-digit',
+                    month: '2-digit',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                    hour12: false
+                });
+            }
+        } catch (_) {}
+        const byPart = sycompSentBy ? ` por ${sycompSentBy}` : '';
+        const atPart = formatted ? ` el ${formatted}` : '';
+        return `Correo SYCOMP ya generado${byPart}${atPart}. Clic para volver a abrir.`;
+    }, [sycompSentAt, sycompSentBy]);
+
     const isAssigned = ticket?.status === 'Asignado' || ticket?.status === 'Finalizado';
 
     const handleOpenSycompEmail = () => {
@@ -380,6 +411,25 @@ export default function TicketActionButtons({
         const toEmail = (hasMobile && !hasLaptop) ? 'sfdcmobsupport@sycomp.com' : 'sfdc_lsupport@sycomp.com';
 
         const mailtoUrl = `mailto:${toEmail}?subject=${encodeURIComponent(emailSubject)}&body=${encodeURIComponent(body)}`;
+
+        // Marcar visualmente y persistir en el ticket que ya se generó el correo SYCOMP
+        const nowIso = new Date().toISOString();
+        const senderName = currentUser?.name || '';
+        setLocalSycompSent({ at: nowIso, by: senderName });
+        if (updateTicket && ticket?.id) {
+            try {
+                updateTicket(ticket.id, {
+                    deliveryDetails: {
+                        ...(ticket?.deliveryDetails || {}),
+                        sycompEmailSentAt: nowIso,
+                        sycompEmailSentBy: senderName
+                    }
+                });
+            } catch (err) {
+                console.warn('No se pudo persistir el estado de Email SYCOMP:', err);
+            }
+        }
+
         // Usar location.href es más compatible en Mac/Safari que window.open
         window.location.href = mailtoUrl;
     };
@@ -418,11 +468,16 @@ export default function TicketActionButtons({
                 ) : (
                     <>
                         <Button 
-                            variant="primary" 
-                            style={{ background: '#0369a1', color: 'white', borderColor: '#0369a1' }}
+                            variant="primary"
+                            icon={isSycompEmailSent ? Check : undefined}
+                            title={sycompSentTooltip}
+                            style={isSycompEmailSent
+                                ? { background: '#e2e8f0', color: '#475569', borderColor: '#cbd5e1', fontWeight: 600 }
+                                : { background: '#0369a1', color: 'white', borderColor: '#0369a1' }
+                            }
                             onClick={handleOpenSycompEmail}
                         >
-                            Email SYCOMP
+                            {isSycompEmailSent ? 'Email SYCOMP (Enviado)' : 'Email SYCOMP'}
                         </Button>
                         <Button variant="ghost" icon={Tag} onClick={() => setEditMode(true)}>Editar Detalles</Button>
                     </>
