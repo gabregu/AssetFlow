@@ -1015,12 +1015,13 @@ export default function LogisticsHubPage() {
                                                 return (
                                                     <>
                                                         <Button size="sm" style={{ background: '#3b82f6', color: 'white', border: 'none' }} icon={Calendar} onClick={() => {
+                                                            const isOwn = /propio|repartidor/i.test(String(task.method || ''));
                                                             setScheduleData({
-                                                                method: task.method || '',
+                                                                method: isOwn ? 'Propio' : (task.method || ''),
                                                                 delivery_person: task.deliveryPerson || task.delivery_person || '',
                                                                 date: task.date || '',
                                                                 time_slot: task.time_slot || 'AM',
-                                                                tracking_number: task.tracking_number || '',
+                                                                tracking_number: isOwn ? '' : (task.tracking_number || ''),
                                                                 address: task.address || task.parentAddress || '',
                                                                 coordinated_by: task.coordinated_by || task.coordinatedBy || '',
                                                                 deliveryInfo: task.deliveryInfo || {}
@@ -1078,12 +1079,13 @@ export default function LogisticsHubPage() {
                     } else if (task.status === 'Para Coordinar') {
                         actionBtn = (
                             <Button size="sm" style={{ background: '#3b82f6', color: 'white', border: 'none', width: '100%' }} icon={Calendar} onClick={() => {
+                                const isOwn = /propio|repartidor/i.test(String(task.method || ''));
                                 setScheduleData({
-                                    method: task.method || '',
+                                    method: isOwn ? 'Propio' : (task.method || ''),
                                     delivery_person: task.deliveryPerson || task.delivery_person || '',
                                     date: task.date || '',
                                     time_slot: task.time_slot || 'AM',
-                                    tracking_number: task.tracking_number || '',
+                                    tracking_number: isOwn ? '' : (task.tracking_number || ''),
                                     address: task.address || task.parentAddress || '',
                                     coordinated_by: task.coordinated_by || task.coordinatedBy || '',
                                     deliveryInfo: task.deliveryInfo || {}
@@ -1333,7 +1335,15 @@ export default function LogisticsHubPage() {
                             <select
                                 className="form-select"
                                 value={scheduleData.method}
-                                onChange={e => setScheduleData({...scheduleData, method: e.target.value})}
+                                onChange={e => {
+                                    const nextMethod = e.target.value;
+                                    const isOwn = /propio|repartidor/i.test(nextMethod);
+                                    setScheduleData({
+                                        ...scheduleData,
+                                        method: nextMethod,
+                                        tracking_number: isOwn ? '' : scheduleData.tracking_number
+                                    });
+                                }}
                             >
                                 <option value="">Seleccionar...</option>
                                 <option value="Propio">Repartidor Propio (IT)</option>
@@ -1412,7 +1422,7 @@ export default function LogisticsHubPage() {
                             />
                         </div>
 
-                        {scheduleData.method && scheduleData.method !== 'Propio' && (
+                        {scheduleData.method && !/propio|repartidor/i.test(scheduleData.method) && (
                             <div className="form-group">
                                 <label className="form-label">Tracking Number (Opcional)</label>
                                 <input 
@@ -1430,13 +1440,14 @@ export default function LogisticsHubPage() {
                                 Cancelar
                             </Button>
                             <Button variant="primary" onClick={async () => {
+                                const isOwn = /propio|repartidor/i.test(String(scheduleData.method || ''));
                                 await updateLogisticsTask(actionModal.task.id, {
                                     date: scheduleData.date,
                                     time_slot: scheduleData.time_slot,
-                                    method: scheduleData.method,
+                                    method: isOwn ? 'Repartidor Propio' : scheduleData.method,
                                     delivery_person: scheduleData.delivery_person,
                                     deliveryPerson: scheduleData.delivery_person,
-                                    tracking_number: scheduleData.tracking_number,
+                                    tracking_number: isOwn ? '' : scheduleData.tracking_number,
                                     address: scheduleData.address,
                                     deliveryInfo: scheduleData.deliveryInfo,
                                     status: 'En Transito',

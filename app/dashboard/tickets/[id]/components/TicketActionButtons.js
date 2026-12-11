@@ -283,6 +283,7 @@ export default function TicketActionButtons({
         };
 
         // 4. Datos de entrega / recupero si el caso ya fue entregado o tiene datos de recepción
+        const isOwnDriverMethod = (methodVal) => /propio|repartidor/i.test(String(methodVal || '').trim());
         const deliveryEntries = [];
         tasksList.forEach(task => {
             if (!task) return;
@@ -299,7 +300,7 @@ export default function TicketActionButtons({
                     dni: di.dni || '',
                     date: `${rawDate}${timeStr}`.trim(),
                     driver: task.deliveryPerson || task.delivery_person || task.method || '',
-                    tracking: task.trackingNumber || task.tracking_number || '',
+                    tracking: isOwnDriverMethod(task.method) ? '' : (task.trackingNumber || task.tracking_number || ''),
                     notes: di.notes || ''
                 });
             }
@@ -319,7 +320,7 @@ export default function TicketActionButtons({
                     dni: ticketDi.dni || '',
                     date: ticketDi.deliveredDate || ticket?.deliveryCompletedDate || '',
                     driver: ticket?.logistics?.deliveryPerson || ticket?.logistics?.method || '',
-                    tracking: ticket?.logistics?.trackingNumber || '',
+                    tracking: isOwnDriverMethod(ticket?.logistics?.method) ? '' : (ticket?.logistics?.trackingNumber || ticket?.logistics?.tracking_number || ''),
                     notes: ticketDi.notes || ''
                 });
             }

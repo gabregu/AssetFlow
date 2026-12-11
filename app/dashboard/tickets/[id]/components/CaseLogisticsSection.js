@@ -183,6 +183,12 @@ export default function CaseLogisticsSection({
             }
         }
 
+        // Si se cambia a Repartidor Propio, limpiar cualquier número de seguimiento previo de correo
+        if (incomingUpdates.method !== undefined && /propio|repartidor/i.test(String(incomingUpdates.method || ''))) {
+            finalUpdates.tracking_number = '';
+            absoluteState.tracking_number = '';
+        }
+
         // Si cambiamos el repartidor, buscamos su UID (assigned_to)
         if (incomingUpdates.delivery_person) {
             const matchedUser = users.find(u => u.name === incomingUpdates.delivery_person);
@@ -245,6 +251,7 @@ export default function CaseLogisticsSection({
                 }
             }
 
+            const isOwnDriver = /propio|repartidor/i.test(String(state.method || ''));
             const payload = {
                 status: currentStatus,
                 method: state.method,
@@ -253,7 +260,7 @@ export default function CaseLogisticsSection({
                 date: state.date,
                 time_slot: state.time_slot,
                 coordinated_by: state.coordinated_by,
-                tracking_number: state.tracking_number,
+                tracking_number: isOwnDriver ? '' : state.tracking_number,
                 address: state.address,
                 deliveryInfo: state.deliveryInfo,
                 ...extraUpdates
