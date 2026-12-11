@@ -334,7 +334,6 @@ export default function TicketActionButtons({
                 if (entry.receivedBy) lines.push(`Received by: ${entry.receivedBy}`);
                 if (entry.dni) lines.push(`DNI / ID: ${entry.dni}`);
                 if (entry.date) lines.push(`Delivery / Recovery Date: ${entry.date}`);
-                if (entry.driver) lines.push(`Delivered / Collected by: ${entry.driver}`);
                 if (entry.tracking) lines.push(`Tracking Number: ${entry.tracking}`);
                 if (entry.notes) lines.push(`Notes: ${entry.notes}`);
                 return lines.join('\n');
