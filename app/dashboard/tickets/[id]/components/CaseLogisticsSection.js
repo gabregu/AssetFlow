@@ -73,6 +73,7 @@ const TrackingBadge = ({ method, trackingNumber }) => {
 
 export default function CaseLogisticsSection({
     task,
+    ticket: ticketProp,
     onUpdateTask,
     users,
     currentUser,
@@ -140,10 +141,11 @@ export default function CaseLogisticsSection({
     // Intentar obtener la dirección del ticket padre (si existe)
     // Esto es para mostrar al usuario de dónde se hereda
     const store = useStore();
-    const parentTicket = store.tickets.find(t => t.id === task.ticket_id);
+    const parentTicket = ticketProp || store.tickets.find(t => String(t.id) === String(task?.ticket_id || task?.ticketId || ''));
     const serviceAddress = parentTicket?.logistics?.address || '';
     const isInherited = !localValues.address;
-    const isSfdcArgentina = String(parentTicket?.client || '').trim().toLowerCase() === 'sfdc-argentina';
+    const resolvedClient = parentTicket?.client || task?.client || '';
+    const isSfdcArgentina = String(resolvedClient).trim().toLowerCase() === 'sfdc-argentina';
     const officeDropoffPoint = localValues.deliveryInfo?.officeDropoffPoint || '';
 
     const isRelational = !!task.id;

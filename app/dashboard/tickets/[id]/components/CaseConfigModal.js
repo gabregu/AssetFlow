@@ -346,6 +346,7 @@ export default function CaseConfigModal({
 
                         <CaseLogisticsSection
                             task={activeTask}
+                            ticket={ticket}
                             onUpdateTask={handleUpdateTask}
                             users={users}
                             currentUser={currentUser}
