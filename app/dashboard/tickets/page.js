@@ -146,6 +146,23 @@ const classifyAction = (subject) => {
     return { action: 'ENTREGA', needsWarning: false };
 };
 
+const SFDC_AR_OFFICE_ADDRESS = 'Juana Manso 999, C1107CDA Cdad. Autónoma de Buenos Aires, Argentina';
+const SFDC_AR_OFFICE_FLOOR = 'Piso 5 y 6';
+
+// Regla específica para la oficina de SFDC-Argentina:
+// quita "5th and 6th Floor" del campo dirección y lo coloca en "Piso y Departamento" como "Piso 5 y 6".
+const normalizeSfdcOfficeAddress = (rawAddress, existingFloorDept = '') => {
+    const addr = String(rawAddress || '').trim();
+    const floor = String(existingFloorDept || '').trim();
+    if (/juana\s+manso\s+999/i.test(addr) && /5th\s+and\s+6th\s+floor/i.test(addr)) {
+        return {
+            address: SFDC_AR_OFFICE_ADDRESS,
+            floorDept: floor || SFDC_AR_OFFICE_FLOOR
+        };
+    }
+    return { address: addr, floorDept: floor };
+};
+
 const findContactDetailsFromHistory = (employeeName, localTickets) => {
     if (!localTickets || localTickets.length === 0) return null;
     const normalize = (val) => (val || '').normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
@@ -163,9 +180,10 @@ const findContactDetailsFromHistory = (employeeName, localTickets) => {
         return idB - idA;
     })[0];
     
+    const normalizedAddr = normalizeSfdcOfficeAddress(latestTicket.logistics.address || '', latestTicket.logistics.floorDept || '');
     return {
-        address: latestTicket.logistics.address || '',
-        floorDept: latestTicket.logistics.floorDept || '',
+        address: normalizedAddr.address,
+        floorDept: normalizedAddr.floorDept,
         phone: latestTicket.logistics.phone || '',
         email: latestTicket.logistics.email || ''
     };
@@ -585,7 +603,7 @@ export default function TicketsPage() {
                                         priority: c.priority,
                                         dateOpened: c.dateOpened,
                                         logistics: {
-                                            address: existingActiveTicket.logistics?.address || c.country,
+                                            address: normalizeSfdcOfficeAddress(existingActiveTicket.logistics?.address || c.country).address,
                                             phone: existingActiveTicket.logistics?.phone || c.mobile || '',
                                             email: existingActiveTicket.logistics?.email || c.email || '',
                                             method: '',
@@ -619,17 +637,20 @@ export default function TicketsPage() {
 
                         // Historial de Contacto
                         const historicalContact = findContactDetailsFromHistory(employeeName, tickets);
+                        const rawMainAddress = mainCase.mailingStreet && mainCase.country ? `${mainCase.mailingStreet}, ${mainCase.country} ${mainCase.zipCode}` : '';
+                        const normalizedMain = normalizeSfdcOfficeAddress(rawMainAddress, '');
                         let contactInfo = {
-                            address: mainCase.mailingStreet && mainCase.country ? `${mainCase.mailingStreet}, ${mainCase.country} ${mainCase.zipCode}` : '',
-                            floorDept: '',
+                            address: normalizedMain.address,
+                            floorDept: normalizedMain.floorDept,
                             phone: mainCase.mobile || '',
                             email: mainCase.email || ''
                         };
                         
                         if (historicalContact && (historicalContact.address || historicalContact.phone || historicalContact.email)) {
                             if (historicalContact.address) {
-                                contactInfo.address = historicalContact.address;
-                                contactInfo.floorDept = historicalContact.floorDept || '';
+                                const normalizedHist = normalizeSfdcOfficeAddress(historicalContact.address, historicalContact.floorDept || '');
+                                contactInfo.address = normalizedHist.address;
+                                contactInfo.floorDept = normalizedHist.floorDept;
                             }
                             if (historicalContact.phone) contactInfo.phone = historicalContact.phone;
                             if (historicalContact.email) contactInfo.email = historicalContact.email;
@@ -710,6 +731,8 @@ export default function TicketsPage() {
                         }
 
                         const subject = `[SFDC-${c.caseNumber}] ${c.subject}`;
+                        const rawCaseAddr = c.mailingStreet && c.country ? `${c.mailingStreet}, ${c.country} ${c.zipCode}` : c.country;
+                        const normalizedCaseAddr = normalizeSfdcOfficeAddress(rawCaseAddr, '');
                         
                         const newTicketData = {
                             subject: subject,
@@ -719,7 +742,8 @@ export default function TicketsPage() {
                             client: getClientName(c.country),
                             internalNotes: [],
                             logistics: {
-                                address: c.mailingStreet && c.country ? `${c.mailingStreet}, ${c.country} ${c.zipCode}` : c.country,
+                                address: normalizedCaseAddr.address || c.country,
+                                floorDept: normalizedCaseAddr.floorDept,
                                 phone: c.mobile || '',
                                 email: c.email || '',
                                 type: 'Entrega'
@@ -731,7 +755,7 @@ export default function TicketsPage() {
                                 priority: c.priority,
                                 dateOpened: c.dateOpened,
                                 logistics: {
-                                    address: c.mailingStreet && c.country ? `${c.mailingStreet}, ${c.country} ${c.zipCode}` : c.country,
+                                    address: normalizedCaseAddr.address || c.country,
                                     phone: c.mobile || '',
                                     email: c.email || '',
                                     method: '',
