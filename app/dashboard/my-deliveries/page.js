@@ -19,7 +19,9 @@ import {
     PackagePlus,
     X as XIcon,
     Share2,
-    Route
+    Route,
+    Headset,
+    Building2
 } from 'lucide-react';
 import { Card } from '@/app/components/ui/Card';
 import { Badge } from '@/app/components/ui/Badge';
@@ -640,6 +642,7 @@ export default function MyDeliveriesPage() {
                         taskAssets: task.assets || [],
                         taskAccessories: task.accessories || [],
                         taskYubikeys: task.yubikeys || [],
+                        deliveryInfo: task.deliveryInfo || task.delivery_info || {},
                         instructions: task.instructions || parentTicket?.logistics?.instructions || parentTicket?.instructions || '',
                         hasNewNotes: (() => {
                             const chat = parentTicket?.chatLog || task.chat_log || task.chatLog || [];
@@ -1359,7 +1362,7 @@ export default function MyDeliveriesPage() {
                                                                 title="Toca para iniciar navegación GPS en Google Maps"
                                                             >
                                                                 <MapPin size={18} style={{ flexShrink: 0, marginTop: '2px' }} />
-                                                                <span>
+                                                                <span style={{ flex: 1 }}>
                                                                     {delivery.displayAddress}
                                                                     <Navigation size={12} style={{ opacity: 0.7, marginLeft: '4px', display: 'inline-block', verticalAlign: 'middle' }} />
                                                                     {delivery.displayFloorDept && (
@@ -1368,6 +1371,56 @@ export default function MyDeliveriesPage() {
                                                                         </strong>
                                                                     )}
                                                                 </span>
+                                                                {String(delivery.client || '').trim().toLowerCase() === 'sfdc-argentina' && (() => {
+                                                                    const point = delivery.deliveryInfo?.officeDropoffPoint || delivery.logistics?.deliveryInfo?.officeDropoffPoint || '';
+                                                                    if (point === 'techbar') {
+                                                                        return (
+                                                                            <span
+                                                                                onClick={(e) => e.stopPropagation()}
+                                                                                title="Techbar (Mesa de Ayuda)"
+                                                                                aria-label="Techbar"
+                                                                                style={{
+                                                                                    display: 'inline-flex',
+                                                                                    alignItems: 'center',
+                                                                                    justifyContent: 'center',
+                                                                                    width: '32px',
+                                                                                    height: '32px',
+                                                                                    borderRadius: '10px',
+                                                                                    backgroundColor: '#f3e8ff',
+                                                                                    color: '#7c3aed',
+                                                                                    border: '1.5px solid #c4b5fd',
+                                                                                    flexShrink: 0
+                                                                                }}
+                                                                            >
+                                                                                <Headset size={18} />
+                                                                            </span>
+                                                                        );
+                                                                    }
+                                                                    if (point === 'recepcion') {
+                                                                        return (
+                                                                            <span
+                                                                                onClick={(e) => e.stopPropagation()}
+                                                                                title="Recepción / Oficina"
+                                                                                aria-label="Recepción / Oficina"
+                                                                                style={{
+                                                                                    display: 'inline-flex',
+                                                                                    alignItems: 'center',
+                                                                                    justifyContent: 'center',
+                                                                                    width: '32px',
+                                                                                    height: '32px',
+                                                                                    borderRadius: '10px',
+                                                                                    backgroundColor: '#fef3c7',
+                                                                                    color: '#b45309',
+                                                                                    border: '1.5px solid #fcd34d',
+                                                                                    flexShrink: 0
+                                                                                }}
+                                                                            >
+                                                                                <Building2 size={18} />
+                                                                            </span>
+                                                                        );
+                                                                    }
+                                                                    return null;
+                                                                })()}
                                                             </div>
 
                                                             {delivery.displayAddress && delivery.displayAddress !== 'Sin dirección' && (

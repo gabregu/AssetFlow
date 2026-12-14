@@ -17,7 +17,9 @@ import {
     Calendar,
     Settings,
     MessageSquare,
-    Truck
+    Truck,
+    Headset,
+    Building2
 } from 'lucide-react';
 import Link from 'next/link';
 import InstructionsCard from './InstructionsCard';
@@ -258,6 +260,57 @@ export default function DriverDetailView({
                             </p>
                         )}
                     </div>
+                    {String(ticket?.client || '').trim().toLowerCase() === 'sfdc-argentina' && (() => {
+                        const taskWithPoint = (unifiedTasks || []).find(t => (t?.deliveryInfo || t?.delivery_info)?.officeDropoffPoint);
+                        const point = (taskWithPoint?.deliveryInfo || taskWithPoint?.delivery_info)?.officeDropoffPoint
+                            || ticket?.logistics?.deliveryInfo?.officeDropoffPoint
+                            || '';
+                        if (point === 'techbar') {
+                            return (
+                                <span
+                                    title="Techbar (Mesa de Ayuda)"
+                                    aria-label="Techbar"
+                                    style={{
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                        width: '40px',
+                                        height: '40px',
+                                        borderRadius: '12px',
+                                        backgroundColor: '#f3e8ff',
+                                        color: '#7c3aed',
+                                        border: '1.5px solid #c4b5fd',
+                                        flexShrink: 0
+                                    }}
+                                >
+                                    <Headset size={21} />
+                                </span>
+                            );
+                        }
+                        if (point === 'recepcion') {
+                            return (
+                                <span
+                                    title="Recepción / Oficina"
+                                    aria-label="Recepción / Oficina"
+                                    style={{
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                        width: '40px',
+                                        height: '40px',
+                                        borderRadius: '12px',
+                                        backgroundColor: '#fef3c7',
+                                        color: '#b45309',
+                                        border: '1.5px solid #fcd34d',
+                                        flexShrink: 0
+                                    }}
+                                >
+                                    <Building2 size={21} />
+                                </span>
+                            );
+                        }
+                        return null;
+                    })()}
                 </div>
                 <Button 
                     variant="primary" 

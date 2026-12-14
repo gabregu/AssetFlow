@@ -25,7 +25,9 @@ import {
     ChevronUp,
     Navigation,
     Loader2,
-    X as XIcon
+    X as XIcon,
+    Headset,
+    Building2
 } from 'lucide-react';
 import { Card } from '@/app/components/ui/Card';
 import { Badge } from '@/app/components/ui/Badge';
@@ -1024,7 +1026,7 @@ export default function LogisticsHubPage() {
                                                                 tracking_number: isOwn ? '' : (task.tracking_number || ''),
                                                                 address: task.address || task.parentAddress || '',
                                                                 coordinated_by: task.coordinated_by || task.coordinatedBy || '',
-                                                                deliveryInfo: task.deliveryInfo || {}
+                                                                deliveryInfo: task.deliveryInfo || task.delivery_info || {}
                                                             });
                                                             setActionModal({ isOpen: true, type: 'schedule_appointment', task });
                                                         }}>
@@ -1088,7 +1090,7 @@ export default function LogisticsHubPage() {
                                     tracking_number: isOwn ? '' : (task.tracking_number || ''),
                                     address: task.address || task.parentAddress || '',
                                     coordinated_by: task.coordinated_by || task.coordinatedBy || '',
-                                    deliveryInfo: task.deliveryInfo || {}
+                                    deliveryInfo: task.deliveryInfo || task.delivery_info || {}
                                 });
                                 setActionModal({ isOpen: true, type: 'schedule_appointment', task });
                             }}>
@@ -1381,6 +1383,73 @@ export default function LogisticsHubPage() {
                                 onChange={e => setScheduleData({...scheduleData, address: e.target.value})}
                             />
                         </div>
+
+                        {String(actionModal.task?.parentTicket?.client || '').trim().toLowerCase() === 'sfdc-argentina' && (() => {
+                            const currentPoint = scheduleData.deliveryInfo?.officeDropoffPoint || '';
+                            const togglePoint = (val) => {
+                                const nextVal = currentPoint === val ? '' : val;
+                                setScheduleData({
+                                    ...scheduleData,
+                                    deliveryInfo: {
+                                        ...(scheduleData.deliveryInfo || {}),
+                                        officeDropoffPoint: nextVal
+                                    }
+                                });
+                            };
+                            return (
+                                <div className="form-group">
+                                    <label className="form-label">Punto en Oficina (solo vista conductor)</label>
+                                    <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                                        <button
+                                            type="button"
+                                            onClick={() => togglePoint('techbar')}
+                                            style={{
+                                                flex: 1,
+                                                minWidth: '120px',
+                                                display: 'inline-flex',
+                                                alignItems: 'center',
+                                                justifyContent: 'center',
+                                                gap: '0.45rem',
+                                                padding: '0.55rem 0.75rem',
+                                                borderRadius: '8px',
+                                                fontSize: '0.8rem',
+                                                fontWeight: 700,
+                                                cursor: 'pointer',
+                                                border: `1.5px solid ${currentPoint === 'techbar' ? '#7c3aed' : 'var(--border)'}`,
+                                                background: currentPoint === 'techbar' ? '#f3e8ff' : 'var(--surface)',
+                                                color: currentPoint === 'techbar' ? '#6d28d9' : 'var(--text-secondary)'
+                                            }}
+                                        >
+                                            <Headset size={15} />
+                                            <span>Techbar</span>
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => togglePoint('recepcion')}
+                                            style={{
+                                                flex: 1,
+                                                minWidth: '120px',
+                                                display: 'inline-flex',
+                                                alignItems: 'center',
+                                                justifyContent: 'center',
+                                                gap: '0.45rem',
+                                                padding: '0.55rem 0.75rem',
+                                                borderRadius: '8px',
+                                                fontSize: '0.8rem',
+                                                fontWeight: 700,
+                                                cursor: 'pointer',
+                                                border: `1.5px solid ${currentPoint === 'recepcion' ? '#d97706' : 'var(--border)'}`,
+                                                background: currentPoint === 'recepcion' ? '#fef3c7' : 'var(--surface)',
+                                                color: currentPoint === 'recepcion' ? '#b45309' : 'var(--text-secondary)'
+                                            }}
+                                        >
+                                            <Building2 size={15} />
+                                            <span>Recepción / Oficina</span>
+                                        </button>
+                                    </div>
+                                </div>
+                            );
+                        })()}
 
                         <div className="form-group">
                             <label className="form-label">Coordinado por</label>

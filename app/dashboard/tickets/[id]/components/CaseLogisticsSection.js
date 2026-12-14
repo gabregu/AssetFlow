@@ -4,7 +4,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { useSafeSubmit } from '@/lib/useSafeSubmit';
 import { Badge } from '@/app/components/ui/Badge';
 import { getStatusVariant } from '../../constants';
-import { ChevronDown, ExternalLink, Check } from 'lucide-react';
+import { ChevronDown, ExternalLink, Check, Headset, Building2 } from 'lucide-react';
 import { useStore } from '@/lib/store';
 
 const TrackingBadge = ({ method, trackingNumber }) => {
@@ -143,6 +143,8 @@ export default function CaseLogisticsSection({
     const parentTicket = store.tickets.find(t => t.id === task.ticket_id);
     const serviceAddress = parentTicket?.logistics?.address || '';
     const isInherited = !localValues.address;
+    const isSfdcArgentina = String(parentTicket?.client || '').trim().toLowerCase() === 'sfdc-argentina';
+    const officeDropoffPoint = localValues.deliveryInfo?.officeDropoffPoint || '';
 
     const isRelational = !!task.id;
 
@@ -482,6 +484,78 @@ export default function CaseLogisticsSection({
                         </p>
                     )}
                 </div>
+
+                {isSfdcArgentina && (
+                    <div className="form-group">
+                        <label className="form-label" style={{ marginBottom: '6px' }}>
+                            Punto en Oficina (solo vista conductor)
+                        </label>
+                        <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    const nextVal = officeDropoffPoint === 'techbar' ? '' : 'techbar';
+                                    updateLogistics('deliveryInfo', {
+                                        ...(localValues.deliveryInfo || {}),
+                                        officeDropoffPoint: nextVal
+                                    });
+                                }}
+                                style={{
+                                    flex: 1,
+                                    minWidth: '120px',
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    gap: '0.45rem',
+                                    padding: '0.55rem 0.75rem',
+                                    borderRadius: '8px',
+                                    fontSize: '0.8rem',
+                                    fontWeight: 700,
+                                    cursor: 'pointer',
+                                    border: `1.5px solid ${officeDropoffPoint === 'techbar' ? '#7c3aed' : 'var(--border)'}`,
+                                    background: officeDropoffPoint === 'techbar' ? '#f3e8ff' : 'var(--surface)',
+                                    color: officeDropoffPoint === 'techbar' ? '#6d28d9' : 'var(--text-secondary)',
+                                    transition: 'all 0.15s ease'
+                                }}
+                                title="Indica al conductor que debe dejar o retirar directo en Techbar"
+                            >
+                                <Headset size={15} />
+                                <span>Techbar</span>
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    const nextVal = officeDropoffPoint === 'recepcion' ? '' : 'recepcion';
+                                    updateLogistics('deliveryInfo', {
+                                        ...(localValues.deliveryInfo || {}),
+                                        officeDropoffPoint: nextVal
+                                    });
+                                }}
+                                style={{
+                                    flex: 1,
+                                    minWidth: '120px',
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    gap: '0.45rem',
+                                    padding: '0.55rem 0.75rem',
+                                    borderRadius: '8px',
+                                    fontSize: '0.8rem',
+                                    fontWeight: 700,
+                                    cursor: 'pointer',
+                                    border: `1.5px solid ${officeDropoffPoint === 'recepcion' ? '#d97706' : 'var(--border)'}`,
+                                    background: officeDropoffPoint === 'recepcion' ? '#fef3c7' : 'var(--surface)',
+                                    color: officeDropoffPoint === 'recepcion' ? '#b45309' : 'var(--text-secondary)',
+                                    transition: 'all 0.15s ease'
+                                }}
+                                title="Indica al conductor que debe dejar o retirar en Recepción / Oficina"
+                            >
+                                <Building2 size={15} />
+                                <span>Recepción / Oficina</span>
+                            </button>
+                        </div>
+                    </div>
+                )}
 
                 {showExecutionFields && (
                     <div className="form-group">
