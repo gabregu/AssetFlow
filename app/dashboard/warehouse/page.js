@@ -7258,7 +7258,23 @@ return renderSelectionInfoContent(false);
                                             isCountryMatch(a.country, countryFilter) &&
                                             (a.status === 'Verificacion HW' || a.status === 'Por Recuperar') &&
                                             (!a.locationId || !a.locationId.startsWith('REV-'))
-                                        ).map(asset => {
+                                        ).sort((a, b) => {
+                                            const rankA = a.status === 'Verificacion HW' ? 0 : 1;
+                                            const rankB = b.status === 'Verificacion HW' ? 0 : 1;
+                                            if (rankA !== rankB) return rankA - rankB;
+                                            if (rankA === 0) {
+                                                const parseDMY = (str) => {
+                                                    if (!str) return Number.MAX_SAFE_INTEGER;
+                                                    const parts = String(str).split('/');
+                                                    if (parts.length !== 3) return Number.MAX_SAFE_INTEGER;
+                                                    return new Date(`${parts[2]}-${parts[1]}-${parts[0]}T00:00:00`).getTime() || Number.MAX_SAFE_INTEGER;
+                                                };
+                                                const tA = parseDMY(getPickupDateForAsset(a));
+                                                const tB = parseDMY(getPickupDateForAsset(b));
+                                                if (tA !== tB) return tA - tB;
+                                            }
+                                            return 0;
+                                        }).map(asset => {
                                             const driverName = getDriverForAsset(asset);
                                             const pickupDate = asset.status === 'Verificacion HW' ? getPickupDateForAsset(asset) : null;
                                             return (
