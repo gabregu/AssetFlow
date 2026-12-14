@@ -12,6 +12,7 @@ import { Plus, Filter, Search, Eye, Trash2, Archive, AlertCircle, Clock, CheckCi
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useJsApiLoader } from '@react-google-maps/api';
+import { ContactHoldBadge } from '../tickets/components/ContactHoldWidget';
 
 const GOOGLE_MAPS_LIBRARIES = ['places', 'geometry'];
 
@@ -695,7 +696,12 @@ export default function MyTicketsPage() {
                     )}
                 </div>
             </td>
-            <td style={{ padding: '1rem' }}>{ticket.requester}</td>
+            <td style={{ padding: '1rem' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+                    <span>{ticket.requester}</span>
+                    {!ticket.isCompleted && <ContactHoldBadge ticket={ticket.parentTicket || ticket} compact />}
+                </div>
+            </td>
             <td style={{ padding: '1rem' }}>
                 <div style={{ fontWeight: 500 }}>{ticket.displayDate ? new Date(ticket.displayDate + 'T00:00:00').toLocaleDateString() : '-'}</div>
                 <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
@@ -800,9 +806,10 @@ export default function MyTicketsPage() {
             <h3 style={{ fontSize: isConductor ? '0.85rem' : '1rem', fontWeight: 700, marginBottom: isConductor ? '0.3rem' : '0.5rem', color: 'var(--text-main)' }}>{ticket.displaySubject}</h3>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: isConductor ? '0.2rem' : '0.5rem', marginBottom: isConductor ? '0.8rem' : '1.25rem' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: isConductor ? '0.78rem' : '0.85rem' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap', fontSize: isConductor ? '0.78rem' : '0.85rem' }}>
                     <User size={isConductor ? 12 : 14} style={{ color: 'var(--text-secondary)' }} />
                     <span style={{ fontWeight: 600 }}>{ticket.requester}</span>
+                    {!ticket.isCompleted && <ContactHoldBadge ticket={ticket.parentTicket || ticket} compact />}
                 </div>
                 {ticket.displayAddress && (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>

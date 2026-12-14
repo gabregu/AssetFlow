@@ -25,6 +25,7 @@ import Link from 'next/link';
 import InstructionsCard from './InstructionsCard';
 import DriverCaseModal from './DriverCaseModal';
 import CoordinationMessageModal from './CoordinationMessageModal';
+import { ContactHoldControl } from '../../components/ContactHoldWidget';
 import { getStatusVariant } from '../../constants';
 
 export default function DriverDetailView({ 
@@ -177,6 +178,15 @@ export default function DriverDetailView({
                         <h3 style={{ fontSize: '1.1rem', fontWeight: 700 }}>{contactName}</h3>
                         <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>Cliente / Recibe</p>
                     </div>
+                </div>
+
+                <div style={{ marginBottom: '0.75rem' }}>
+                    <ContactHoldControl
+                        ticket={ticket}
+                        updateTicket={updateTicket}
+                        currentUser={currentUser}
+                        compact
+                    />
                 </div>
 
                 <div style={{ display: 'flex', gap: '0.75rem' }}>

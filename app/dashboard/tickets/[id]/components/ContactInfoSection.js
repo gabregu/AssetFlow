@@ -5,6 +5,7 @@ import { Mail, Phone, MapPin, Hash, Calendar, CheckCircle2, CheckCircle, Loader2
 import { Badge } from '@/app/components/ui/Badge';
 import { CopyButton } from '@/app/components/ui/CopyButton';
 import CoordinationMessageModal from './CoordinationMessageModal';
+import { ContactHoldControl } from '../../components/ContactHoldWidget';
 
 const Slack = ({ size = 24 }) => (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
@@ -313,6 +314,17 @@ export default function ContactInfoSection({
                     )}
                 </div>
             </div>
+
+            {/* Aviso / Fecha de No Contactar Hasta */}
+            {!isEditing && currentUser?.role !== 'user' && (
+                <div style={{ gridColumn: 'span 2', marginTop: '4px' }}>
+                    <ContactHoldControl
+                        ticket={ticket}
+                        updateTicket={updateTicket}
+                        currentUser={currentUser}
+                    />
+                </div>
+            )}
 
             {/* Contact Actions Row */}
             {!isEditing && (

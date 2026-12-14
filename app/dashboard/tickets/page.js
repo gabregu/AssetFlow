@@ -15,6 +15,7 @@ import { Modal } from '../../components/ui/Modal';
 import { ServiceMap } from '../../components/ui/ServiceMap';
 import { supabase } from '../../../lib/supabase';
 import { CopyButton } from '../../components/ui/CopyButton';
+import { ContactHoldBadge } from './components/ContactHoldWidget';
 
 const getTypeStyles = (type) => {
     switch (String(type || '').toLowerCase()) {
@@ -1596,6 +1597,7 @@ export default function TicketsPage() {
                                                 {notesInfo.count > 1 && <span>{notesInfo.count}</span>}
                                             </Link>
                                         )}
+                                        {isTicketActive(ticket) && <ContactHoldBadge ticket={ticket} compact />}
                                     </div>
                                     <div style={{ marginTop: '0.5rem', display: 'flex', justifyContent: 'flex-end' }}>
                                         <Link href={`/dashboard/tickets/${ticket.id}`}>
@@ -1724,6 +1726,7 @@ export default function TicketsPage() {
                                                         {notesInfo.count > 1 && <span>{notesInfo.count}</span>}
                                                     </Link>
                                                 )}
+                                                {isTicketActive(ticket) && <ContactHoldBadge ticket={ticket} />}
                                             </div>
                                         </td>
                                         <td style={{ padding: '1rem', maxWidth: '250px' }}>
