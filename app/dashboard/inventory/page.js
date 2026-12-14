@@ -225,6 +225,7 @@ export default function InventoryPage() {
     const [selectedYubikey, setSelectedYubikey] = useState(null);
     const [yubikeyStockChange, setYubikeyStockChange] = useState(0);
     const [isStockExpanded, setIsStockExpanded] = useState(false);
+    const [stockReportStatuses, setStockReportStatuses] = useState([]); // [] = Todos los estados en "Stock Disponible por Modelo"
     const [isAssignModalOpen, setIsAssignModalOpen] = useState(false);
     const [assigningAsset, setAssigningAsset] = useState(null);
     const [isScannerOpen, setIsScannerOpen] = useState(false);
@@ -1807,6 +1808,107 @@ export default function InventoryPage() {
 
     const statuses = ['Almacén', 'Nuevo', 'Recuperado', 'Por Recuperar', 'Verificacion HW', 'En Reparación', 'Dañado', 'EOL', 'Baja de Equipos']; // Removed 'Asignado'
 
+    const visibleStockStatuses = stockReportStatuses.length > 0
+        ? statuses.filter(s => stockReportStatuses.includes(s))
+        : statuses;
+
+    const { stockByModelEntries, stockByModelTotals } = React.useMemo(() => {
+        const grouped = allAssetsNonAssigned
+            .filter(a => !selectedDeviceType || a.type === selectedDeviceType)
+            .reduce((acc, a) => {
+                const modelName = a.name || 'Sin modelo';
+                if (!acc[modelName]) {
+                    acc[modelName] = { total: 0, type: a.type };
+                    statuses.forEach(s => { acc[modelName][s] = 0; });
+                }
+                acc[modelName].total++;
+                const normalizedStatus = a.status === 'Disponible'
+                    ? 'Nuevo'
+                    : (['Rota', 'De Baja'].includes(a.status) ? 'Dañado' : a.status);
+                if (acc[modelName][normalizedStatus] !== undefined) {
+                    acc[modelName][normalizedStatus]++;
+                }
+                return acc;
+            }, {});
+
+        const typeOrder = { 'Laptop': 1, 'Smartphone': 2, 'Security keys': 3, 'Tablet': 4 };
+        const entries = Object.entries(grouped)
+            .map(([model, data]) => {
+                const filteredTotal = visibleStockStatuses.reduce((sum, s) => sum + (data[s] || 0), 0);
+                return [model, { ...data, filteredTotal }];
+            })
+            .filter(([, data]) => stockReportStatuses.length === 0 || data.filteredTotal > 0)
+            .sort((a, b) => {
+                const typeCompare = (typeOrder[a[1].type] || 99) - (typeOrder[b[1].type] || 99);
+                if (typeCompare !== 0) return typeCompare;
+                return a[0].localeCompare(b[0]);
+            });
+
+        const totals = { grandTotal: 0 };
+        statuses.forEach(s => { totals[s] = 0; });
+        entries.forEach(([, data]) => {
+            visibleStockStatuses.forEach(s => {
+                totals[s] += (data[s] || 0);
+            });
+            totals.grandTotal += data.filteredTotal;
+        });
+
+        return { stockByModelEntries: entries, stockByModelTotals: totals };
+    }, [allAssetsNonAssigned, selectedDeviceType, stockReportStatuses]);
+
+    const handleToggleStockReportStatus = (st) => {
+        setStockReportStatuses(prev =>
+            prev.includes(st) ? prev.filter(item => item !== st) : [...prev, st]
+        );
+    };
+
+    const handleExportStockByModelReport = (e) => {
+        if (e) e.stopPropagation();
+        if (stockByModelEntries.length === 0) {
+            alert('No hay equipos con los estados seleccionados para generar el reporte.');
+            return;
+        }
+
+        const rows = stockByModelEntries.map(([model, data]) => {
+            const row = {
+                'Tipo': data.type || '-',
+                'Modelo': model
+            };
+            visibleStockStatuses.forEach(s => {
+                row[s] = data[s] || 0;
+            });
+            row['Total'] = data.filteredTotal;
+            return row;
+        });
+
+        const totalRow = {
+            'Tipo': '',
+            'Modelo': 'TOTAL GENERAL'
+        };
+        visibleStockStatuses.forEach(s => {
+            totalRow[s] = stockByModelTotals[s] || 0;
+        });
+        totalRow['Total'] = stockByModelTotals.grandTotal;
+        rows.push(totalRow);
+
+        const wb = XLSX.utils.book_new();
+        const ws = XLSX.utils.json_to_sheet(rows);
+        ws['!cols'] = [
+            { wch: 16 },
+            { wch: 44 },
+            ...visibleStockStatuses.map(s => ({ wch: Math.max(12, s.length + 3) })),
+            { wch: 12 }
+        ];
+        XLSX.utils.book_append_sheet(wb, ws, 'Cantidades por Modelo');
+
+        const cleanClient = String(countryFilter || 'Todos').replace(/[^a-zA-Z0-9_-]/g, '_');
+        const statusSlug = stockReportStatuses.length > 0
+            ? stockReportStatuses.map(s => s.replace(/[^a-zA-Z0-9]/g, '')).join('_')
+            : 'Todos';
+        const todayStr = new Date().toISOString().split('T')[0];
+        XLSX.writeFile(wb, `Stock_Por_Modelo_${cleanClient}_${statusSlug}_${todayStr}.xlsx`);
+    };
+
     // Performance Optimization: Memoize all summary counts
     const { countsByType, totalCountsByType, countsByStatus } = React.useMemo(() => {
         const typeCounts = {};
@@ -2341,85 +2443,164 @@ export default function InventoryPage() {
                         <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                             <div style={{ width: '4px', height: '24px', background: 'var(--primary-color)', borderRadius: '4px' }}></div>
                             <h2 style={{ fontSize: '1.1rem', fontWeight: 700, margin: 0 }}>Stock Disponible por Modelo</h2>
+                            <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-secondary)', background: 'var(--background)', padding: '2px 8px', borderRadius: '999px', border: '1px solid var(--border)' }}>
+                                {stockByModelEntries.length} modelos · {stockByModelTotals.grandTotal} eq.
+                            </span>
                         </div>
-                        {isStockExpanded ? <ChevronUp size={20} /> : <ChevronDown size={20} />}
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+                            <button
+                                type="button"
+                                onClick={handleExportStockByModelReport}
+                                title="Exportar reporte Excel con cantidades por modelo según los estados filtrados"
+                                style={{
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '0.35rem',
+                                    padding: '5px 10px',
+                                    borderRadius: '8px',
+                                    border: '1px solid #86efac',
+                                    background: '#f0fdf4',
+                                    color: '#15803d',
+                                    fontSize: '0.75rem',
+                                    fontWeight: 700,
+                                    cursor: 'pointer'
+                                }}
+                            >
+                                <Download size={14} /> Exportar Cantidades (.xlsx)
+                            </button>
+                            {isStockExpanded ? <ChevronUp size={20} /> : <ChevronDown size={20} />}
+                        </div>
                     </div>
 
                     {isStockExpanded && (
                         <Card style={{ padding: 0, overflow: 'hidden' }}>
+                            {/* Filtro de estados para vista y reporte */}
+                            <div style={{
+                                padding: '0.75rem 1rem',
+                                borderBottom: '1px solid var(--border)',
+                                background: 'var(--background)',
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: '0.45rem',
+                                flexWrap: 'wrap'
+                            }}>
+                                <span style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-secondary)', textTransform: 'uppercase', marginRight: '0.25rem', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                                    <Filter size={12} /> Filtrar por estado:
+                                </span>
+                                <button
+                                    type="button"
+                                    onClick={() => setStockReportStatuses([])}
+                                    style={{
+                                        padding: '4px 10px',
+                                        borderRadius: '999px',
+                                        fontSize: '0.72rem',
+                                        fontWeight: 700,
+                                        cursor: 'pointer',
+                                        border: `1px solid ${stockReportStatuses.length === 0 ? 'var(--primary-color)' : 'var(--border)'}`,
+                                        background: stockReportStatuses.length === 0 ? 'var(--primary-color)' : 'var(--surface)',
+                                        color: stockReportStatuses.length === 0 ? '#ffffff' : 'var(--text-secondary)'
+                                    }}
+                                >
+                                    Todos
+                                </button>
+                                {statuses.map(s => {
+                                    const isSelected = stockReportStatuses.includes(s);
+                                    const statusCount = countsByStatus[s] || 0;
+                                    return (
+                                        <button
+                                            key={s}
+                                            type="button"
+                                            onClick={() => handleToggleStockReportStatus(s)}
+                                            style={{
+                                                padding: '4px 10px',
+                                                borderRadius: '999px',
+                                                fontSize: '0.72rem',
+                                                fontWeight: 700,
+                                                cursor: 'pointer',
+                                                border: `1px solid ${isSelected ? '#0284c7' : 'var(--border)'}`,
+                                                background: isSelected ? '#0284c7' : 'var(--surface)',
+                                                color: isSelected ? '#ffffff' : 'var(--text-main)',
+                                                opacity: !isSelected && statusCount === 0 ? 0.5 : 1
+                                            }}
+                                        >
+                                            {s} ({statusCount})
+                                        </button>
+                                    );
+                                })}
+                            </div>
                             <div className="table-responsive">
                                 <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
                                     <thead>
                                         <tr style={{ background: 'var(--background)', borderBottom: '1px solid var(--border)' }}>
                                             <th style={{ padding: '1rem', fontWeight: 700 }}>MODELO</th>
-                                            {statuses.map(s => (
+                                            {visibleStockStatuses.map(s => (
                                                 <th key={s} style={{ padding: '0.75rem 0.5rem', fontWeight: 700, textAlign: 'center', fontSize: '0.7rem' }}>{s.toUpperCase()}</th>
                                             ))}
                                             <th style={{ padding: '1rem', fontWeight: 700, textAlign: 'center' }}>TOTAL</th>
                                         </tr>
                                     </thead>
                                     <tbody>
-                                        {Object.entries(
-                                            allAssetsNonAssigned
-                                                .filter(a => !selectedDeviceType || a.type === selectedDeviceType)
-                                                .reduce((acc, a) => {
-                                                if (!acc[a.name]) {
-                                                    acc[a.name] = { total: 0, type: a.type };
-                                                    statuses.forEach(s => acc[a.name][s] = 0);
-                                                }
-                                                acc[a.name].total++;
-                                                const s = a.status === 'Disponible' ? 'Nuevo' :
-                                                    (['Rota', 'De Baja'].includes(a.status) ? 'Dañado' : a.status);
-                                                if (acc[a.name][s] !== undefined) acc[a.name][s]++;
-                                                return acc;
-                                            }, {})
-                                        )
-                                            .sort((a, b) => {
-                                                const typeOrder = { 'Laptop': 1, 'Smartphone': 2, 'Security keys': 3, 'Tablet': 4 };
-                                                const typeCompare = (typeOrder[a[1].type] || 99) - (typeOrder[b[1].type] || 99);
-                                                if (typeCompare !== 0) return typeCompare;
-                                                return a[0].localeCompare(b[0]);
-                                            })
-                                            .map(([model, data]) => {
-                                                const Icon = getTypeIcon(data.type);
-                                                return (
-                                                    <tr key={model} style={{ borderBottom: '1px solid var(--border)' }}>
-                                                        <td style={{ padding: '0.75rem 1rem' }}>
-                                                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                                                                <div style={{ padding: '0.4rem', background: 'var(--background)', borderRadius: '6px', color: 'var(--text-secondary)' }}>
-                                                                    <Icon size={14} />
-                                                                </div>
-                                                                <span style={{ fontWeight: 600 }}>{model}</span>
+                                        {stockByModelEntries.length === 0 ? (
+                                            <tr>
+                                                <td colSpan={visibleStockStatuses.length + 2} style={{ padding: '1.5rem', textAlign: 'center', color: 'var(--text-secondary)' }}>
+                                                    No hay equipos disponibles para los estados seleccionados.
+                                                </td>
+                                            </tr>
+                                        ) : stockByModelEntries.map(([model, data]) => {
+                                            const Icon = getTypeIcon(data.type);
+                                            return (
+                                                <tr key={model} style={{ borderBottom: '1px solid var(--border)' }}>
+                                                    <td style={{ padding: '0.75rem 1rem' }}>
+                                                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                                                            <div style={{ padding: '0.4rem', background: 'var(--background)', borderRadius: '6px', color: 'var(--text-secondary)' }}>
+                                                                <Icon size={14} />
                                                             </div>
+                                                            <span style={{ fontWeight: 600 }}>{model}</span>
+                                                        </div>
+                                                    </td>
+                                                    {visibleStockStatuses.map(s => (
+                                                        <td key={s} style={{ padding: '0.5rem', textAlign: 'center' }}>
+                                                            <span
+                                                                onClick={() => data[s] > 0 && handleStockClick(model, s)}
+                                                                style={{
+                                                                    padding: '0.2rem 0.5rem',
+                                                                    borderRadius: '4px',
+                                                                    background: data[s] > 0 ? `${getStatusVariant(s) === 'success' ? 'rgba(22, 163, 74, 0.1)' : getStatusVariant(s) === 'info' ? 'rgba(37, 99, 235, 0.1)' : getStatusVariant(s) === 'warning' ? 'rgba(245, 158, 11, 0.1)' : 'rgba(239, 68, 68, 0.1)'}` : 'transparent',
+                                                                    color: data[s] > 0 ? (getStatusVariant(s) === 'success' ? '#16a34a' : getStatusVariant(s) === 'info' ? '#2563eb' : getStatusVariant(s) === 'warning' ? '#f59e0b' : '#ef4444') : 'var(--text-secondary)',
+                                                                    fontWeight: data[s] > 0 ? 700 : 400,
+                                                                    opacity: data[s] > 0 ? 1 : 0.2,
+                                                                    fontSize: '0.8rem',
+                                                                    cursor: data[s] > 0 ? 'pointer' : 'default',
+                                                                    textDecoration: data[s] > 0 ? 'underline' : 'none'
+                                                                }}>
+                                                                {data[s]}
+                                                            </span>
                                                         </td>
-                                                        {statuses.map(s => (
-                                                            <td key={s} style={{ padding: '0.5rem', textAlign: 'center' }}>
-                                                                <span
-                                                                    onClick={() => data[s] > 0 && handleStockClick(model, s)}
-                                                                    style={{
-                                                                        padding: '0.2rem 0.5rem',
-                                                                        borderRadius: '4px',
-                                                                        background: data[s] > 0 ? `${getStatusVariant(s) === 'success' ? 'rgba(22, 163, 74, 0.1)' : getStatusVariant(s) === 'info' ? 'rgba(37, 99, 235, 0.1)' : getStatusVariant(s) === 'warning' ? 'rgba(245, 158, 11, 0.1)' : 'rgba(239, 68, 68, 0.1)'}` : 'transparent',
-                                                                        color: data[s] > 0 ? (getStatusVariant(s) === 'success' ? '#16a34a' : getStatusVariant(s) === 'info' ? '#2563eb' : getStatusVariant(s) === 'warning' ? '#f59e0b' : '#ef4444') : 'var(--text-secondary)',
-                                                                        fontWeight: data[s] > 0 ? 700 : 400,
-                                                                        opacity: data[s] > 0 ? 1 : 0.2,
-                                                                        fontSize: '0.8rem',
-                                                                        cursor: data[s] > 0 ? 'pointer' : 'default',
-                                                                        textDecoration: data[s] > 0 ? 'underline' : 'none'
-                                                                    }}>
-                                                                    {data[s]}
-                                                                </span>
-                                                            </td>
-                                                        ))}
-                                                        <td
-                                                            style={{ padding: '0.75rem 1rem', textAlign: 'center', fontWeight: 700, color: 'var(--primary-color)', cursor: 'pointer', textDecoration: 'underline' }}
-                                                            onClick={() => handleStockClick(model, '__ALL__')}
-                                                            title="Ver todos los dispositivos de este modelo"
-                                                        >{data.total}</td>
-                                                    </tr>
-                                                );
-                                            })}
+                                                    ))}
+                                                    <td
+                                                        style={{ padding: '0.75rem 1rem', textAlign: 'center', fontWeight: 700, color: 'var(--primary-color)', cursor: 'pointer', textDecoration: 'underline' }}
+                                                        onClick={() => handleStockClick(model, stockReportStatuses.length === 1 ? stockReportStatuses[0] : '__ALL__')}
+                                                        title="Ver dispositivos de este modelo"
+                                                    >{data.filteredTotal}</td>
+                                                </tr>
+                                            );
+                                        })}
                                     </tbody>
+                                    {stockByModelEntries.length > 0 && (
+                                        <tfoot>
+                                            <tr style={{ background: 'var(--background)', borderTop: '2px solid var(--border)', fontWeight: 800 }}>
+                                                <td style={{ padding: '0.85rem 1rem', color: 'var(--text-main)' }}>TOTAL GENERAL</td>
+                                                {visibleStockStatuses.map(s => (
+                                                    <td key={s} style={{ padding: '0.6rem 0.5rem', textAlign: 'center', color: 'var(--text-main)' }}>
+                                                        {stockByModelTotals[s] || 0}
+                                                    </td>
+                                                ))}
+                                                <td style={{ padding: '0.85rem 1rem', textAlign: 'center', color: 'var(--primary-color)', fontSize: '0.95rem' }}>
+                                                    {stockByModelTotals.grandTotal}
+                                                </td>
+                                            </tr>
+                                        </tfoot>
+                                    )}
                                 </table>
                             </div>
                         </Card>
