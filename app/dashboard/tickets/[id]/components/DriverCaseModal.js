@@ -4,7 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { Modal } from '@/app/components/ui/Modal';
 import { Button } from '@/app/components/ui/Button';
 import { Badge } from '@/app/components/ui/Badge';
-import { Package, Calendar, Clock, MapPin, CheckCircle, Truck, MessageCircle, Save, Edit3, RotateCcw } from 'lucide-react';
+import { Package, Calendar, Clock, MapPin, CheckCircle, Truck, MessageCircle, Save, Edit3, RotateCcw, Headset, Building2 } from 'lucide-react';
 import { getStatusVariant } from '../../constants';
 import { useStore } from '@/lib/store';
 
@@ -36,6 +36,7 @@ export default function DriverCaseModal({
     const [editTimeSlot, setEditTimeSlot] = useState('AM');
     const [editAddress, setEditAddress] = useState('');
     const [editFloorDept, setEditFloorDept] = useState('');
+    const [editOfficePoint, setEditOfficePoint] = useState('');
     const [isEditingAddress, setIsEditingAddress] = useState(false);
 
     // Recuperación parcial: set de seriales marcados como recuperados
@@ -49,6 +50,7 @@ export default function DriverCaseModal({
             setEditTimeSlot(rawSlot.includes('PM') ? 'PM' : 'AM');
             setEditAddress(task.address || ticket?.logistics?.address || '');
             setEditFloorDept(task.floorDept || task.floor_dept || ticket?.logistics?.floorDept || '');
+            setEditOfficePoint((task.deliveryInfo || task.delivery_info)?.officeDropoffPoint || '');
             setStatusOverride(null);
             setIsEditingAddress(false);
             // Inicializar todos los equipos como recuperados por defecto
@@ -72,12 +74,15 @@ export default function DriverCaseModal({
     const initialSlot = (task.time_slot || task.timeSlot || 'AM').toUpperCase().includes('PM') ? 'PM' : 'AM';
     const initialAddr = task.address || ticket?.logistics?.address || '';
     const initialFloor = task.floorDept || task.floor_dept || ticket?.logistics?.floorDept || '';
+    const initialOfficePoint = (task.deliveryInfo || task.delivery_info)?.officeDropoffPoint || '';
+    const isSfdcArgentina = String(ticket?.client || '').trim().toLowerCase() === 'sfdc-argentina';
 
     const hasChanges = (
         editDate !== initialDate ||
         editTimeSlot !== initialSlot ||
         editAddress !== initialAddr ||
-        editFloorDept !== initialFloor
+        editFloorDept !== initialFloor ||
+        editOfficePoint !== initialOfficePoint
     );
 
     // Guardar cambios de coordinación y/o dirección
@@ -85,11 +90,17 @@ export default function DriverCaseModal({
         if (isSaving) return;
         setIsSaving(true);
         try {
+            const nextDeliveryInfo = {
+                ...(task.deliveryInfo || task.delivery_info || {}),
+                ...(isSfdcArgentina ? { officeDropoffPoint: editOfficePoint } : {})
+            };
             const updates = {
                 date: editDate || null,
                 time_slot: editTimeSlot || 'AM',
                 timeSlot: editTimeSlot || 'AM',
-                address: editAddress
+                address: editAddress,
+                deliveryInfo: nextDeliveryInfo,
+                delivery_info: nextDeliveryInfo
             };
 
             if (newStatus) {
@@ -117,7 +128,8 @@ export default function DriverCaseModal({
                     address: updates.address,
                     assets: task.assets || [],
                     accessories: task.accessories || {},
-                    yubikeys: task.yubikeys || []
+                    yubikeys: task.yubikeys || [],
+                    deliveryInfo: nextDeliveryInfo
                 };
                 await addLogisticsTask(newTask);
             }
@@ -217,6 +229,8 @@ export default function DriverCaseModal({
                 address: editAddress,
                 status: 'Entregado',
                 delivery_info: {
+                    ...(task.deliveryInfo || task.delivery_info || {}),
+                    ...(isSfdcArgentina ? { officeDropoffPoint: editOfficePoint } : {}),
                     deliveredAt: new Date().toISOString(),
                     deliveredBy: currentUser?.name || 'Conductor',
                     receivedBy: ticket?.requester || ''
@@ -496,6 +510,60 @@ export default function DriverCaseModal({
                                     Piso/Depto: {editFloorDept}
                                 </p>
                             )}
+                        </div>
+                    )}
+
+                    {isSfdcArgentina && (
+                        <div style={{ marginTop: '0.65rem', paddingTop: '0.6rem', borderTop: '1px solid rgba(239,68,68,0.15)' }}>
+                            <div style={{ fontSize: '0.68rem', fontWeight: 700, color: '#64748b', textTransform: 'uppercase', marginBottom: '0.4rem' }}>
+                                Punto en Oficina (opcional)
+                            </div>
+                            <div style={{ display: 'flex', gap: '0.45rem' }}>
+                                <button
+                                    type="button"
+                                    onClick={() => setEditOfficePoint(editOfficePoint === 'techbar' ? '' : 'techbar')}
+                                    style={{
+                                        flex: 1,
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                        gap: '0.4rem',
+                                        padding: '0.5rem 0.6rem',
+                                        borderRadius: '8px',
+                                        fontSize: '0.78rem',
+                                        fontWeight: 700,
+                                        cursor: 'pointer',
+                                        border: `1.5px solid ${editOfficePoint === 'techbar' ? '#7c3aed' : '#cbd5e1'}`,
+                                        backgroundColor: editOfficePoint === 'techbar' ? '#f3e8ff' : '#ffffff',
+                                        color: editOfficePoint === 'techbar' ? '#6d28d9' : '#475569'
+                                    }}
+                                >
+                                    <Headset size={15} />
+                                    <span>Techbar</span>
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setEditOfficePoint(editOfficePoint === 'recepcion' ? '' : 'recepcion')}
+                                    style={{
+                                        flex: 1,
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                        gap: '0.4rem',
+                                        padding: '0.5rem 0.6rem',
+                                        borderRadius: '8px',
+                                        fontSize: '0.78rem',
+                                        fontWeight: 700,
+                                        cursor: 'pointer',
+                                        border: `1.5px solid ${editOfficePoint === 'recepcion' ? '#d97706' : '#cbd5e1'}`,
+                                        backgroundColor: editOfficePoint === 'recepcion' ? '#fef3c7' : '#ffffff',
+                                        color: editOfficePoint === 'recepcion' ? '#b45309' : '#475569'
+                                    }}
+                                >
+                                    <Building2 size={15} />
+                                    <span>Recepción / Oficina</span>
+                                </button>
+                            </div>
                         </div>
                     )}
                 </div>
