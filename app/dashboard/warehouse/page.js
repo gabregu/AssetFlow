@@ -1355,6 +1355,140 @@ export default function WarehousePage() {
         return null;
     }, [logisticsTasks, tickets, deliveries, users]);
 
+    // Obtener la fecha en que el conductor realizó el retiro del equipo (para "Verificacion HW")
+    const getPickupDateForAsset = useCallback((asset) => {
+        if (!asset) return null;
+
+        const formatPickupDate = (raw) => {
+            if (!raw) return null;
+            const s = String(raw).trim();
+            if (!s || s === 'Pendiente' || s === 'Sin fecha') return null;
+            // YYYY-MM-DD (o ISO con T)
+            const isoMatch = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+            if (isoMatch) {
+                return `${isoMatch[3]}/${isoMatch[2]}/${isoMatch[1]}`;
+            }
+            // DD/MM/YYYY o D/M/YYYY
+            const dmyMatch = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/);
+            if (dmyMatch) {
+                const dd = dmyMatch[1].padStart(2, '0');
+                const mm = dmyMatch[2].padStart(2, '0');
+                const yyyy = dmyMatch[3].length === 2 ? `20${dmyMatch[3]}` : dmyMatch[3];
+                return `${dd}/${mm}/${yyyy}`;
+            }
+            const parsed = new Date(s);
+            if (!isNaN(parsed.getTime())) {
+                const dd = String(parsed.getDate()).padStart(2, '0');
+                const mm = String(parsed.getMonth() + 1).padStart(2, '0');
+                const yyyy = parsed.getFullYear();
+                return `${dd}/${mm}/${yyyy}`;
+            }
+            return null;
+        };
+
+        const assetSerial = String(asset.serial || '').trim().toLowerCase();
+        const assetImei = String(asset.imei || '').trim().toLowerCase();
+        const assetId = String(asset.id || '');
+        const assetCase = String(asset.sfdcCase || asset.sfdc_case || '').trim().toLowerCase();
+
+        // 1. Buscar en logisticsTasks (priorizando tareas de retiro ya entregadas/recuperadas)
+        if (logisticsTasks && logisticsTasks.length > 0) {
+            const matchingTasks = logisticsTasks.filter(task => {
+                let taskAssets = task.assets;
+                if (typeof taskAssets === 'string') {
+                    try { taskAssets = JSON.parse(taskAssets); } catch (e) { taskAssets = []; }
+                }
+                if (!Array.isArray(taskAssets)) taskAssets = [];
+                const hasAsset = taskAssets.some(item => {
+                    if (!item) return false;
+                    const itemSerial = String(item.serial || item.sn || item.s_n || '').trim().toLowerCase();
+                    const itemImei = String(item.imei || '').trim().toLowerCase();
+                    const itemId = String(item.id || item.asset_id || item.assetId || '');
+                    const serialOrImeiMatch = (assetSerial && itemSerial && itemSerial === assetSerial) ||
+                        (assetImei && assetImei !== '-' && (itemImei === assetImei || itemSerial === assetImei));
+                    return serialOrImeiMatch || (assetId && itemId && itemId === assetId);
+                });
+                const taskCase = String(task.caseNumber || task.case_number || '').trim().toLowerCase();
+                const matchesTicketCase = assetCase && taskCase && taskCase === assetCase;
+                return hasAsset || matchesTicketCase;
+            });
+
+            if (matchingTasks.length > 0) {
+                const isRecoveryTask = (t) => {
+                    const subj = String(t.subject || '').toLowerCase();
+                    const ct = String(t.caseType || t.case_type || '').toLowerCase();
+                    return ct === 'recoleccion' || /collection|recupero|retiro|baja|offboarding/.test(subj);
+                };
+                const isDoneTask = (t) => ['Entregado', 'Finalizado', 'Recuperado', 'Recibido'].includes(t.status);
+                const bestTask =
+                    matchingTasks.find(t => isRecoveryTask(t) && isDoneTask(t)) ||
+                    matchingTasks.find(t => isDoneTask(t)) ||
+                    matchingTasks.find(t => isRecoveryTask(t)) ||
+                    matchingTasks[0];
+
+                const di = bestTask.deliveryInfo || bestTask.delivery_info || {};
+                const taskDate = formatPickupDate(di.deliveredDate || di.deliveredAt || bestTask.date);
+                if (taskDate) return taskDate;
+            }
+        }
+
+        // 2. Buscar en notas del activo (ej: "[14/12/2026] RECUPERADO (Ingresado a Verificación HW)...")
+        if (asset.notes && typeof asset.notes === 'string') {
+            const noteMatch = asset.notes.match(/\[([^\]]+)\]\s*(?:[^\n]*?(?:RECUPERADO|RETIRADO|Verificaci[oó]n HW))/i);
+            if (noteMatch && noteMatch[1]) {
+                const d = formatPickupDate(noteMatch[1]);
+                if (d) return d;
+            }
+        }
+
+        // 3. Buscar en tickets asociados
+        if (tickets && tickets.length > 0) {
+            const matchingTicket = tickets.find(ticket => {
+                let assoc = ticket.associatedCases;
+                if (typeof assoc === 'string') {
+                    try { assoc = JSON.parse(assoc); } catch (e) { assoc = []; }
+                }
+                if (!Array.isArray(assoc)) assoc = [];
+                const hasAssoc = assoc.some(c => Array.isArray(c?.assets) && c.assets.some(a => {
+                    const aSer = String(a?.serial || '').trim().toLowerCase();
+                    const aImei = String(a?.imei || '').trim().toLowerCase();
+                    return (assetSerial && aSer === assetSerial) || (assetImei && assetImei !== '-' && (aImei === assetImei || aSer === assetImei));
+                }));
+                const matchesCase = assetCase && (
+                    (ticket.caseNumber && ticket.caseNumber.toLowerCase() === assetCase) ||
+                    (ticket.salesforceCase && String(ticket.salesforceCase).toLowerCase() === assetCase) ||
+                    String(ticket.id).toLowerCase() === assetCase
+                );
+                return hasAssoc || matchesCase;
+            });
+            if (matchingTicket) {
+                const tDate = formatPickupDate(
+                    matchingTicket.deliveryCompletedDate ||
+                    matchingTicket.deliveryDetails?.deliveredDate ||
+                    matchingTicket.deliveryDetails?.deliveredAt ||
+                    matchingTicket.logistics?.deliveryInfo?.deliveredDate ||
+                    matchingTicket.logistics?.date
+                );
+                if (tDate) return tDate;
+            }
+        }
+
+        // 4. Buscar en deliveries
+        if (deliveries && deliveries.length > 0) {
+            const matchingDel = deliveries.find(d => {
+                const delSerial = String(d.serial || '').trim().toLowerCase();
+                const dAssets = Array.isArray(d.assets) ? d.assets : [];
+                return (assetSerial && delSerial === assetSerial) || dAssets.some(a => String(a?.serial || '').trim().toLowerCase() === assetSerial);
+            });
+            if (matchingDel) {
+                const dDate = formatPickupDate(matchingDel.deliveredDate || matchingDel.date || matchingDel.created_at);
+                if (dDate) return dDate;
+            }
+        }
+
+        return null;
+    }, [logisticsTasks, tickets, deliveries]);
+
     const handleOpenEditAsset = (assetToEdit) => {
         if (!assetToEdit) return;
         setEditingAssetObj(assetToEdit);
@@ -7126,6 +7260,7 @@ return renderSelectionInfoContent(false);
                                             (!a.locationId || !a.locationId.startsWith('REV-'))
                                         ).map(asset => {
                                             const driverName = getDriverForAsset(asset);
+                                            const pickupDate = asset.status === 'Verificacion HW' ? getPickupDateForAsset(asset) : null;
                                             return (
                                                 <div 
                                                     key={asset.id} 
@@ -7166,20 +7301,41 @@ return renderSelectionInfoContent(false);
                                                             </span>
                                                         </div>
                                                     </div>
-                                                    <span style={{ 
-                                                        fontSize: '0.7rem', 
-                                                        fontWeight: 700, 
-                                                        padding: '2px 8px', 
-                                                        borderRadius: '12px', 
-                                                        backgroundColor: asset.status === 'Verificacion HW' ? '#fef08a' : '#bfdbfe',
-                                                        color: asset.status === 'Verificacion HW' ? '#854d0e' : '#1e40af',
-                                                        whiteSpace: 'nowrap',
+                                                    <div style={{
+                                                        display: 'flex',
+                                                        flexDirection: 'column',
+                                                        alignItems: 'flex-end',
+                                                        gap: '4px',
                                                         marginLeft: '0.5rem',
                                                         alignSelf: 'flex-start',
-                                                        marginTop: '2px'
+                                                        flexShrink: 0
                                                     }}>
-                                                        {asset.status}
-                                                    </span>
+                                                        <span style={{ 
+                                                            fontSize: '0.7rem', 
+                                                            fontWeight: 700, 
+                                                            padding: '2px 8px', 
+                                                            borderRadius: '12px', 
+                                                            backgroundColor: asset.status === 'Verificacion HW' ? '#fef08a' : '#bfdbfe',
+                                                            color: asset.status === 'Verificacion HW' ? '#854d0e' : '#1e40af',
+                                                            whiteSpace: 'nowrap',
+                                                            marginTop: '2px'
+                                                        }}>
+                                                            {asset.status}
+                                                        </span>
+                                                        {pickupDate && (
+                                                            <span
+                                                                title={`Fecha de retiro del conductor: ${pickupDate}`}
+                                                                style={{
+                                                                    fontSize: '0.66rem',
+                                                                    fontWeight: 600,
+                                                                    color: '#475569',
+                                                                    whiteSpace: 'nowrap'
+                                                                }}
+                                                            >
+                                                                Retiro: {pickupDate}
+                                                            </span>
+                                                        )}
+                                                    </div>
                                                 </div>
                                             );
                                         })}
