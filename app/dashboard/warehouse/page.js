@@ -791,6 +791,8 @@ export default function WarehousePage() {
     const [isMappingMode, setIsMappingMode] = useState(false);
     const [isAuditMode, setIsAuditMode] = useState(false);
     const [isDragMoveMode, setIsDragMoveMode] = useState(false);
+    const [shelfModelFilter, setShelfModelFilter] = useState(null); // { aisle, model } para resaltar un modelo en una repisa
+    const [expandedModelShelves, setExpandedModelShelves] = useState({}); // { [aisle]: true } para desplegar >5 modelos en una repisa
     const dragSourceRef = useRef(null); // { locId, assetIds, count }
     const dragSourceElRef = useRef(null);
     const dragOverElRef = useRef(null);
@@ -4491,6 +4493,31 @@ export default function WarehousePage() {
                     const estantesIndices = Array.from({ length: config.rows }, (_, i) => config.rows - i);
                     const posIndices = Array.from({ length: config.cols }, (_, i) => i + 1);
 
+                    // Agrupar equipos de esta repisa por modelo (con desglose por estado para tooltip)
+                    const aisleModelStats = (() => {
+                        const byModel = Object.create(null);
+                        aisleAssets.forEach(a => {
+                            const modelName = String(a?.name || a?.model || 'Sin modelo').trim() || 'Sin modelo';
+                            if (!byModel[modelName]) {
+                                byModel[modelName] = { model: modelName, count: 0, statuses: Object.create(null) };
+                            }
+                            byModel[modelName].count += 1;
+                            const st = a?.status === 'Disponible' ? 'Nuevo' : (a?.status || 'Sin estado');
+                            byModel[modelName].statuses[st] = (byModel[modelName].statuses[st] || 0) + 1;
+                        });
+                        return Object.values(byModel).sort((a, b) => {
+                            if (b.count !== a.count) return b.count - a.count;
+                            return a.model.localeCompare(b.model);
+                        });
+                    })();
+                    const isModelsExpanded = Boolean(expandedModelShelves[aisle]);
+                    const MAX_VISIBLE_MODEL_CHIPS = 5;
+                    const visibleModelStats = isModelsExpanded
+                        ? aisleModelStats
+                        : aisleModelStats.slice(0, MAX_VISIBLE_MODEL_CHIPS);
+                    const hiddenModelsCount = Math.max(0, aisleModelStats.length - MAX_VISIBLE_MODEL_CHIPS);
+                    const isShelfModelFiltering = shelfModelFilter?.aisle === aisle;
+
                     return (
                     <div style={{ 
                         display: 'flex', 
@@ -4501,8 +4528,108 @@ export default function WarehousePage() {
                         borderRadius: '8px',
                         border: '1px solid #a7f3d0'
                     }}>
-                        <div style={{ fontSize: '0.85rem', fontWeight: 700, color: '#065f46', marginBottom: '8px', paddingLeft: '24px' }}>
-                            Total dispositivos en {getDisplayAisle(aisle)}: {aisleAssetsCount}
+                        <div style={{
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: '6px',
+                            marginBottom: '8px',
+                            paddingLeft: '24px'
+                        }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                                <span style={{ fontSize: '0.85rem', fontWeight: 700, color: '#065f46' }}>
+                                    Total dispositivos en {getDisplayAisle(aisle)}: {aisleAssetsCount}
+                                </span>
+                                {isShelfModelFiltering && (
+                                    <button
+                                        type="button"
+                                        onClick={() => setShelfModelFilter(null)}
+                                        style={{
+                                            fontSize: '0.68rem',
+                                            fontWeight: 700,
+                                            padding: '2px 8px',
+                                            borderRadius: '999px',
+                                            border: '1px solid #a7f3d0',
+                                            background: '#ecfdf5',
+                                            color: '#047857',
+                                            cursor: 'pointer'
+                                        }}
+                                    >
+                                        ✕ Quitar resaltado
+                                    </button>
+                                )}
+                            </div>
+                            {aisleModelStats.length > 0 && (
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap' }}>
+                                    {visibleModelStats.map(item => {
+                                        const isActiveChip = isShelfModelFiltering && shelfModelFilter?.model === item.model;
+                                        const statusBreakdown = Object.entries(item.statuses)
+                                            .map(([st, cnt]) => `${cnt} ${st}`)
+                                            .join(' · ');
+                                        return (
+                                            <button
+                                                key={item.model}
+                                                type="button"
+                                                onClick={() => {
+                                                    setShelfModelFilter(prev =>
+                                                        prev?.aisle === aisle && prev?.model === item.model
+                                                            ? null
+                                                            : { aisle, model: item.model }
+                                                    );
+                                                }}
+                                                title={`${item.model} — ${item.count} equipo${item.count === 1 ? '' : 's'} en ${getDisplayAisle(aisle)} (${statusBreakdown}). Clic para resaltar en esta repisa.`}
+                                                style={{
+                                                    display: 'inline-flex',
+                                                    alignItems: 'center',
+                                                    gap: '5px',
+                                                    padding: '2px 8px',
+                                                    borderRadius: '999px',
+                                                    fontSize: '0.7rem',
+                                                    fontWeight: 600,
+                                                    cursor: 'pointer',
+                                                    border: `1px solid ${isActiveChip ? '#059669' : '#d1fae5'}`,
+                                                    background: isActiveChip ? '#059669' : '#ffffff',
+                                                    color: isActiveChip ? '#ffffff' : '#065f46',
+                                                    transition: 'all 0.12s ease',
+                                                    maxWidth: '280px'
+                                                }}
+                                            >
+                                                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                                    {item.model}
+                                                </span>
+                                                <span style={{
+                                                    fontWeight: 800,
+                                                    padding: '0 5px',
+                                                    borderRadius: '999px',
+                                                    fontSize: '0.68rem',
+                                                    background: isActiveChip ? 'rgba(255,255,255,0.22)' : '#dcfce7',
+                                                    color: isActiveChip ? '#ffffff' : '#047857',
+                                                    flexShrink: 0
+                                                }}>
+                                                    {item.count}
+                                                </span>
+                                            </button>
+                                        );
+                                    })}
+                                    {hiddenModelsCount > 0 && (
+                                        <button
+                                            type="button"
+                                            onClick={() => setExpandedModelShelves(prev => ({ ...prev, [aisle]: !prev[aisle] }))}
+                                            style={{
+                                                padding: '2px 8px',
+                                                borderRadius: '999px',
+                                                fontSize: '0.69rem',
+                                                fontWeight: 700,
+                                                cursor: 'pointer',
+                                                border: '1px dashed #6ee7b7',
+                                                background: '#f0fdf4',
+                                                color: '#047857'
+                                            }}
+                                        >
+                                            {isModelsExpanded ? 'Ver menos' : `+${hiddenModelsCount} más`}
+                                        </button>
+                                    )}
+                                </div>
+                            )}
                         </div>
 
                         {aisle === 'DEP-Z' && (() => {
@@ -4612,11 +4739,15 @@ export default function WarehousePage() {
                                             borderColor = '#db2777';
                                         }
 
-                                        const isHighlighted = hasActiveSearch && (
+                                        const matchesGlobalSearch = hasActiveSearch && (
                                             highlightedLocationIds.has(locId) || 
                                             highlightedLocationIds.has(normLocId)
                                         );
-                                        const isNotHighlighted = hasActiveSearch && !isHighlighted;
+                                        const matchesShelfModel = isShelfModelFiltering && locationAssets.some(
+                                            a => (String(a?.name || a?.model || 'Sin modelo').trim() || 'Sin modelo') === shelfModelFilter.model
+                                        );
+                                        const isHighlighted = matchesGlobalSearch || matchesShelfModel;
+                                        const isNotHighlighted = (hasActiveSearch && !matchesGlobalSearch) || (isShelfModelFiltering && !matchesShelfModel);
                                         const alignLeft = pos > (config.cols / 2);
                                         const alignTop = estante >= config.rows - 1;
                                         const alignBottom = estante <= 2;
