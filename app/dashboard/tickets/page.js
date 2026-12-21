@@ -225,6 +225,44 @@ export default function TicketsPage() {
     const [showServicesMap, setShowServicesMap] = useState(false);
     const [mapFilteredTicketIds, setMapFilteredTicketIds] = useState(null);
     const [contactFilter, setContactFilter] = useState('ALL'); // 'ALL' | 'UNCONTACTED' | 'WITH_NOTES'
+    const [filtersHydrated, setFiltersHydrated] = useState(false);
+
+    // Restaurar búsqueda, filtros y orden activos al volver desde el detalle de un caso
+    useEffect(() => {
+        if (typeof window === 'undefined') return;
+        try {
+            const raw = window.sessionStorage.getItem('assetflow_tickets_list_filters_v1');
+            if (raw) {
+                const saved = JSON.parse(raw);
+                if (typeof saved.filter === 'string') setFilter(saved.filter);
+                if (saved.columnFilters && typeof saved.columnFilters === 'object') {
+                    const savedStatuses = Array.isArray(saved.columnFilters.statuses) ? saved.columnFilters.statuses : [];
+                    const savedRequester = typeof saved.columnFilters.requester === 'string' ? saved.columnFilters.requester : '';
+                    setColumnFilters({ statuses: savedStatuses, requester: savedRequester });
+                }
+                if (['ALL', 'UNCONTACTED', 'WITH_NOTES'].includes(saved.contactFilter)) {
+                    setContactFilter(saved.contactFilter);
+                }
+                if (saved.sortConfig && typeof saved.sortConfig.key === 'string' && ['asc', 'desc'].includes(saved.sortConfig.direction)) {
+                    setSortConfig(saved.sortConfig);
+                }
+            }
+        } catch (_) {}
+        setFiltersHydrated(true);
+    }, []);
+
+    // Persistir búsqueda, filtros y orden en la sesión de la pestaña actual
+    useEffect(() => {
+        if (!filtersHydrated || typeof window === 'undefined') return;
+        try {
+            window.sessionStorage.setItem('assetflow_tickets_list_filters_v1', JSON.stringify({
+                filter,
+                columnFilters,
+                contactFilter,
+                sortConfig
+            }));
+        } catch (_) {}
+    }, [filtersHydrated, filter, columnFilters, contactFilter, sortConfig]);
     
     // Manual Creation State
     const [isModalOpen, setIsModalOpen] = useState(false);
@@ -1477,7 +1515,7 @@ export default function TicketsPage() {
                                 onChange={(e) => setFilter(e.target.value)}
                                 style={{
                                     width: '100%',
-                                    padding: '0.6rem 1rem 0.6rem 2.5rem',
+                                    padding: filter ? '0.6rem 2.2rem 0.6rem 2.5rem' : '0.6rem 1rem 0.6rem 2.5rem',
                                     borderRadius: 'var(--radius-md)',
                                     border: '1px solid var(--border)',
                                     outline: 'none',
@@ -1485,6 +1523,29 @@ export default function TicketsPage() {
                                     color: 'var(--text-main)'
                                 }}
                             />
+                            {filter && (
+                                <button
+                                    type="button"
+                                    onClick={() => setFilter('')}
+                                    title="Borrar búsqueda"
+                                    style={{
+                                        position: 'absolute',
+                                        right: '8px',
+                                        top: '50%',
+                                        transform: 'translateY(-50%)',
+                                        border: 'none',
+                                        background: 'transparent',
+                                        color: 'var(--text-secondary)',
+                                        cursor: 'pointer',
+                                        fontSize: '0.85rem',
+                                        fontWeight: 700,
+                                        padding: '2px 6px',
+                                        lineHeight: 1
+                                    }}
+                                >
+                                    ✕
+                                </button>
+                            )}
                         </div>
                     )}
                     {!selectedTickets.length && (
