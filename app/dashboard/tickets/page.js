@@ -211,7 +211,16 @@ export default function TicketsPage() {
 
     const [filter, setFilter] = useState('');
     const [sortConfig, setSortConfig] = useState({ key: 'date', direction: 'desc' });
-    const [columnFilters, setColumnFilters] = useState({ status: 'All', requester: '' });
+    const [columnFilters, setColumnFilters] = useState({ statuses: [], requester: '' });
+    const toggleStatusFilter = (statusValue) => {
+        setColumnFilters(prev => {
+            const current = Array.isArray(prev.statuses) ? prev.statuses : [];
+            const next = current.includes(statusValue)
+                ? current.filter(s => s !== statusValue)
+                : [...current, statusValue];
+            return { ...prev, statuses: next };
+        });
+    };
     const [selectedTickets, setSelectedTickets] = useState([]);
     const [showServicesMap, setShowServicesMap] = useState(false);
     const [mapFilteredTicketIds, setMapFilteredTicketIds] = useState(null);
@@ -1040,14 +1049,17 @@ export default function TicketsPage() {
                 return tDate.getFullYear() === now.getFullYear() && tDate.getMonth() === now.getMonth();
             };
 
-            const matchesStatus = columnFilters.status === 'All' || 
-                (columnFilters.status === 'Resuelto' 
-                    ? (t.status === 'Resuelto' && isCurrentMonth(t.date)) 
-                    : t.status === columnFilters.status);
+            const activeStatusFilters = Array.isArray(columnFilters.statuses) ? columnFilters.statuses : [];
+            const hasStatusFilter = activeStatusFilters.length > 0;
+            const matchesStatus = !hasStatusFilter || activeStatusFilters.some(st =>
+                st === 'Resuelto'
+                    ? (t.status === 'Resuelto' && isCurrentMonth(t.date))
+                    : t.status === st
+            );
             const matchesRequester = !columnFilters.requester || String(t.requester || '').toLowerCase().includes(columnFilters.requester.toLowerCase());
 
             // Excluir cerrados/resueltos de la vista por defecto, a menos que estemos buscando por texto o filtrando por estado
-            const isNotResolved = (filter.trim().length > 0 || columnFilters.status !== 'All') ? true : isTicketActive(t);
+            const isNotResolved = (filter.trim().length > 0 || hasStatusFilter) ? true : isTicketActive(t);
 
             // Filtrado por Cliente (campo explícito)
             // Aislamiento por Cliente
@@ -1298,93 +1310,59 @@ export default function TicketsPage() {
                     style={{
                         borderLeft: '4px solid #8b5cf6',
                         cursor: 'pointer',
-                        backgroundColor: columnFilters.status === 'All' ? 'rgba(139, 92, 246, 0.15)' : 'var(--surface)',
+                        backgroundColor: (columnFilters.statuses || []).length === 0 ? 'rgba(139, 92, 246, 0.15)' : 'var(--surface)',
                         transition: 'all 0.2s ease',
                         minWidth: '220px',
-                        boxShadow: columnFilters.status === 'All' ? 'inset 0 0 0 1px #8b5cf6, var(--shadow-sm)' : 'var(--shadow-sm)',
+                        boxShadow: (columnFilters.statuses || []).length === 0 ? 'inset 0 0 0 1px #8b5cf6, var(--shadow-sm)' : 'var(--shadow-sm)',
                         display: 'flex',
                         flexDirection: 'column',
                         justifyContent: 'center',
                         padding: '1.5rem'
                     }}
-                    onClick={() => setColumnFilters({ ...columnFilters, status: 'All' })}
+                    onClick={() => setColumnFilters({ ...columnFilters, statuses: [] })}
+                    title="Mostrar todos los servicios activos"
                 >
                     <h3 style={{ fontSize: '1.1rem', fontWeight: 700, margin: '0 0 0.5rem 0', color: 'var(--text-secondary)' }}>Total de Servicios</h3>
                     <h2 style={{ fontSize: '2.5rem', fontWeight: 800, margin: 0, color: 'var(--text-main)', lineHeight: '1' }}>{stats.total}</h2>
                 </Card>
 
-                <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap', maxWidth: '600px' }}>
-                    {/* Pendiente Pill */}
-                    <div 
-                        style={{
-                            padding: '0.6rem 1.2rem',
-                            borderRadius: '9999px',
-                            border: columnFilters.status === 'Pendiente' ? '2px solid #eab308' : '1px solid var(--border)',
-                            backgroundColor: columnFilters.status === 'Pendiente' ? '#fef08a' : 'var(--surface)',
-                            color: columnFilters.status === 'Pendiente' ? '#854d0e' : 'var(--text-main)',
-                            fontWeight: 600,
-                            cursor: 'pointer',
-                            transition: 'all 0.2s',
-                            fontSize: '0.9rem'
-                        }}
-                        onClick={() => setColumnFilters({ ...columnFilters, status: 'Pendiente' })}
-                    >
-                        Pendiente {stats.pendientes > 0 && <span>({stats.pendientes})</span>}
-                    </div>
-
-                    {/* En Progreso Pill */}
-                    <div 
-                        style={{
-                            padding: '0.6rem 1.2rem',
-                            borderRadius: '9999px',
-                            border: columnFilters.status === 'En Progreso' ? '2px solid #3b82f6' : '1px solid var(--border)',
-                            backgroundColor: columnFilters.status === 'En Progreso' ? '#bfdbfe' : 'var(--surface)',
-                            color: columnFilters.status === 'En Progreso' ? '#1e40af' : 'var(--text-main)',
-                            fontWeight: 600,
-                            cursor: 'pointer',
-                            transition: 'all 0.2s',
-                            fontSize: '0.9rem'
-                        }}
-                        onClick={() => setColumnFilters({ ...columnFilters, status: 'En Progreso' })}
-                    >
-                        En Progreso {stats.enProgreso > 0 && <span>({stats.enProgreso})</span>}
-                    </div>
-
-                    {/* Bloqueado Pill */}
-                    <div 
-                        style={{
-                            padding: '0.6rem 1.2rem',
-                            borderRadius: '9999px',
-                            border: columnFilters.status === 'Bloqueado / A la Espera' ? '2px solid #ef4444' : '1px solid var(--border)',
-                            backgroundColor: columnFilters.status === 'Bloqueado / A la Espera' ? '#fecaca' : 'var(--surface)',
-                            color: columnFilters.status === 'Bloqueado / A la Espera' ? '#991b1b' : 'var(--text-main)',
-                            fontWeight: 600,
-                            cursor: 'pointer',
-                            transition: 'all 0.2s',
-                            fontSize: '0.9rem'
-                        }}
-                        onClick={() => setColumnFilters({ ...columnFilters, status: 'Bloqueado / A la Espera' })}
-                    >
-                        Bloqueado / A la Espera {stats.bloqueados > 0 && <span>({stats.bloqueados})</span>}
-                    </div>
-
-                    {/* Resuelto Pill */}
-                    <div 
-                        style={{
-                            padding: '0.6rem 1.2rem',
-                            borderRadius: '9999px',
-                            border: columnFilters.status === 'Resuelto' ? '2px solid #22c55e' : '1px solid var(--border)',
-                            backgroundColor: columnFilters.status === 'Resuelto' ? '#bbf7d0' : 'var(--surface)',
-                            color: columnFilters.status === 'Resuelto' ? '#166534' : 'var(--text-main)',
-                            fontWeight: 600,
-                            cursor: 'pointer',
-                            transition: 'all 0.2s',
-                            fontSize: '0.9rem'
-                        }}
-                        onClick={() => setColumnFilters({ ...columnFilters, status: 'Resuelto' })}
-                    >
-                        Resuelto {stats.resueltos > 0 && <span>({stats.resueltos})</span>}
-                    </div>
+                <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', maxWidth: '640px', alignItems: 'center' }}>
+                    {[
+                        { value: 'Pendiente', label: 'Pendiente', count: stats.pendientes, border: '#eab308', bg: '#fef08a', color: '#854d0e' },
+                        { value: 'En Progreso', label: 'En Progreso', count: stats.enProgreso, border: '#3b82f6', bg: '#bfdbfe', color: '#1e40af' },
+                        { value: 'Bloqueado / A la Espera', label: 'Bloqueado / A la Espera', count: stats.bloqueados, border: '#ef4444', bg: '#fecaca', color: '#991b1b' },
+                        { value: 'Resuelto', label: 'Resuelto', count: stats.resueltos, border: '#22c55e', bg: '#bbf7d0', color: '#166534' }
+                    ].map(pill => {
+                        const isSelected = (columnFilters.statuses || []).includes(pill.value);
+                        return (
+                            <button
+                                key={pill.value}
+                                type="button"
+                                aria-pressed={isSelected}
+                                onClick={() => toggleStatusFilter(pill.value)}
+                                title={isSelected ? `Quitar filtro ${pill.label}` : `Sumar filtro ${pill.label} (podés combinar varios)`}
+                                style={{
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '0.4rem',
+                                    padding: '0.6rem 1.2rem',
+                                    borderRadius: '9999px',
+                                    border: isSelected ? `2px solid ${pill.border}` : '1px solid var(--border)',
+                                    backgroundColor: isSelected ? pill.bg : 'var(--surface)',
+                                    color: isSelected ? pill.color : 'var(--text-main)',
+                                    fontWeight: isSelected ? 700 : 600,
+                                    cursor: 'pointer',
+                                    transition: 'all 0.15s ease',
+                                    fontSize: '0.9rem',
+                                    boxShadow: isSelected ? '0 2px 6px rgba(0,0,0,0.08)' : 'none'
+                                }}
+                            >
+                                {isSelected && <Check size={14} strokeWidth={3} />}
+                                <span>{pill.label}</span>
+                                {pill.count > 0 && <span>({pill.count})</span>}
+                            </button>
+                        );
+                    })}
                 </div>
             </div>
 
@@ -1569,9 +1547,9 @@ export default function TicketsPage() {
                             </button>
                         </div>
                     )}
-                    {(columnFilters.status !== 'All' || columnFilters.requester !== '' || filter !== '' || mapFilteredTicketIds || contactFilter !== 'ALL') && !selectedTickets.length && (
+                    {((columnFilters.statuses || []).length > 0 || columnFilters.requester !== '' || filter !== '' || mapFilteredTicketIds || contactFilter !== 'ALL') && !selectedTickets.length && (
                         <Button variant="ghost" size="sm" onClick={() => {
-                            setColumnFilters({ status: 'All', requester: '' });
+                            setColumnFilters({ statuses: [], requester: '' });
                             setFilter('');
                             setMapFilteredTicketIds(null);
                             setContactFilter('ALL');
