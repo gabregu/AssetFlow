@@ -443,8 +443,12 @@ export default function LogisticsHubPage() {
                             }
                             .address-text {
                                 font-size: 5.2pt; font-weight: 600; line-height: 1.1;
-                                color: #111; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical;
+                                color: #111; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
                                 overflow: hidden;
+                            }
+                            .floor-text {
+                                font-size: 5.2pt; font-weight: 800; line-height: 1.1;
+                                color: #000; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
                             }
                             .date-text {
                                 font-size: 4.8pt; font-weight: 800; color: #000;
@@ -464,6 +468,7 @@ export default function LogisticsHubPage() {
                                 <div class="ticket-id">TICKET #${task.case_number || task.id}</div>
                                 <div class="recipient-name">${task.displayRequester}</div>
                                 <div class="address-text">${task.displayAddress}</div>
+                                ${task.floorDept && String(task.floorDept).trim() !== '' && String(task.floorDept).trim() !== '-' ? `<div class="floor-text">Piso/Depto: ${String(task.floorDept).trim()}</div>` : ''}
                                 <div class="date-text">📅 ${task.date ? new Date(task.date + 'T00:00:00').toLocaleDateString() : 'Por coordinar'}</div>
                             </div>
                             <div class="right-side">
