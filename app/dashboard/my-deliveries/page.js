@@ -62,7 +62,8 @@ export default function MyDeliveriesPage() {
         addLogisticsTask,
         getClientName,
         countryFilter,
-        refreshData
+        refreshData,
+        isHeavyDataReady
     } = useStore();
 
     const router = useRouter();
@@ -123,9 +124,11 @@ export default function MyDeliveriesPage() {
     const uName = (currentUser?.name || '').trim().toLowerCase();
     const uId = String(currentUser?.id || currentUser?.uid || currentUser?.uuid || '');
 
-    // Refresco al cargar - sin escuchar window.focus para evitar recargas durante descarga de PDF
+    // Solo cargar si el store aún no terminó la carga inicial (Realtime mantiene todo actualizado)
     useEffect(() => {
-        refreshData();
+        if (!isHeavyDataReady) {
+            refreshData();
+        }
     }, []);
 
     const [searchTerm, setSearchTerm] = useState('');
@@ -427,7 +430,6 @@ export default function MyDeliveriesPage() {
             setIsReturnModalOpen(false);
             setReturnForm({ targetTicketId: '', deliveredByName: '', serial: '', deviceType: 'Laptop', notes: '' });
             clearSignature();
-            await refreshData();
         } catch (err) {
             console.error('Error registrando recepción:', err);
             alert('Error crítico: ' + (err.stack || err.message || err));
@@ -590,7 +592,6 @@ export default function MyDeliveriesPage() {
             }
             
             showToast('Entrega registrada correctamente', 'success');
-            await refreshData(); // Sincronización total tras el guardado
             setIsDeliveryModalOpen(false);
             setCompletedDeliveryForPdf({
                 delivery: selectedDelivery,

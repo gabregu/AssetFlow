@@ -78,7 +78,6 @@ export default function SettingsPage() {
             alert('Usuario creado y aprobado exitosamente.');
             setIsAddUserModalOpen(false);
             setNewUserForm({ name: '', username: '', email: '', password: '', role: 'user', allowed_clients: [] });
-            refreshData();
         } catch (error) {
             console.error("Error adding user:", error);
             alert("Error al crear usuario: " + error.message);
